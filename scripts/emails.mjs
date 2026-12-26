@@ -37,10 +37,10 @@ const PATCH = ['-p', '--unified=0', '--no-color', '--no-ext-diff', '--no-textcon
 const FILES = ['--', '.', ':(exclude)package-lock.json'];
 
 /** Почта в добавленных строках, вместе с путями файлов. */
-const findInPatch = (patch, name) =>
-  findEmails(patch.split('\n').filter((line) => line.startsWith('+')).join('\n')).map(
-    (email) => `${name}: ${hide(email)}`,
-  );
+export const findInPatch = (patch, name) => {
+  const added = patch.split('\n').flatMap((line) => (line.startsWith('+') ? [line.slice(1)] : []));
+  return findEmails(added.join('\n')).map((email) => `${name}: ${hide(email)}`);
+};
 
 /** Содержимое всей истории: удалённое следующим коммитом тоже видно на GitHub. */
 function checkContents() {

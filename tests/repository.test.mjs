@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { closeUnreleased, compareVersions, findProblems, notesFor } from '../scripts/changelog.mjs';
-import { findEmails, hide } from '../scripts/emails.mjs';
+import { findEmails, findInPatch, hide } from '../scripts/emails.mjs';
 
 const changelog = (...parts) => `# Список изменений\n\n${parts.join('\n\n')}\n`;
 const FIX = '### Исправления\n\n- **Титр:** Не мигает.';
@@ -49,6 +49,12 @@ describe('поиск почты', () => {
   it('находит настоящий адрес и не печатает его целиком', () => {
     expect(findEmails(`Автор <${real}>`)).toEqual([real]);
     expect(hide(real)).toBe('s…@…');
+  });
+
+  it('в правках смотрит только добавленное', () => {
+    const masked = 'noreply@github.com';
+    expect(findInPatch(['+++ b/a.md', `+${real}`, `+${masked}`].join('\n'), 'abc')).toEqual(['abc: s…@…']);
+    expect(findInPatch(`-${real}\n Было`, 'abc')).toEqual([]);
   });
 
   it('пропускает скрытые адреса и версии пакетов', () => {
