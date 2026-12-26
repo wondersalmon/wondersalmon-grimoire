@@ -7,12 +7,19 @@ import FeatureRow from './FeatureRow.vue';
 import SwitchInput from './SwitchInput.vue';
 import { useSettingValues } from './values';
 
-const props = defineProps<{ api: ModuleApi; sections: readonly Section[] }>();
+const props = defineProps<{
+  api: ModuleApi;
+  sections: readonly Section[];
+  /** Функция, на настройках которой окно открывается. */
+  featureKey?: string;
+}>();
 
 const { values, save } = useSettingValues(props.api);
 const definitions = new Map(props.api.settings.list().map((it) => [it.key, it]));
 
-const openKey = ref(props.sections[0]!.key);
+const hasFeature = (it: Section) =>
+  listEntries(it).some(({ feature }) => feature.key === props.featureKey);
+const openKey = ref((props.sections.find(hasFeature) ?? props.sections[0]!).key);
 const section = computed(() => props.sections.find(({ key }) => key === openKey.value)!);
 const isOff = ({ key }: Section) => values[key] === false;
 
@@ -85,6 +92,7 @@ async function step(direction: 1 | -1): Promise<void> {
           :values="values"
           :save="save"
           :is-disabled="isOff(section)"
+          :is-target="entry.feature.key === featureKey"
         />
       </section>
     </div>

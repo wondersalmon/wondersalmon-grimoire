@@ -8,6 +8,8 @@ export const TOO_FAR = 0xf87171;
 /** Футов в единице. В D&D 5e клетка в 5 футов — это 1,5 метра. */
 const FEET: Readonly<Record<string, number>> = { ft: 1, m: 5 / 1.5 };
 
+const UNIT_NAMES: Readonly<Record<string, string>> = { ft: 'фт', m: 'м' };
+
 export interface PathPart {
   from: Point;
   to: Point;
@@ -32,16 +34,46 @@ export function readSpeed(entity: unknown, grid: GridSettings | undefined): numb
   return speed > 0 && cell > 0 ? speed / cell : null;
 }
 
+/** Длина перехода в клетках. Диагональ — одна клетка, как в D&D 5e: правило сцены модулю не сообщают. */
+const measure = (from: Point, to: Point, cellSize: number): number =>
+  Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)) / cellSize;
+
+const pickColor = (walked: number, speed: number): number =>
+  walked < speed ? WITHIN_SPEED : walked < speed * 2 ? WITH_DASH : TOO_FAR;
+
+/**
+ * Подпись «сколько прошёл / скорость» в единицах сцены. Без скорости — только пройденное,
+ * на гексах длину не считаем.
+ */
+export function describePath(
+  places: readonly Point[],
+  speed: number | null,
+  grid: GridSettings | undefined,
+): { text: string; color: number | null } | null {
+  const { shape, cellSize, scale, units = '' } = grid ?? {};
+  if (shape !== 'square' || !cellSize || !scale) return null;
+  const walked = places
+    .slice(1)
+    .reduce((sum, place, index) => sum + measure(places[index]!, place, cellSize), 0);
+  const show = (cells: number) => String(Math.round(cells * scale * 10) / 10).replace('.', ',');
+  const numbers = speed ? `${show(walked)} / ${show(speed)}` : show(walked);
+  return {
+    text: `${numbers} ${UNIT_NAMES[units] ?? units}`.trim(),
+    // Ровно на скорости ещё зелёный.
+    color: speed ? pickColor(walked - 0.001, speed) : null,
+  };
+}
+
 /**
  * Делит каждый переход между остановками на части по цветам: до скорости, с «Рывком» и
- * дальше. Диагональ считаем за одну клетку, как в D&D 5e: правило сцены модулю не сообщают.
+ * дальше.
  */
 export function colorPath(places: readonly Point[], speed: number, cellSize: number): PathPart[][] {
   let walked = 0;
   return places.slice(1).map((end, index) => {
     const start = places[index]!;
     const [dx, dy] = [end.x - start.x, end.y - start.y];
-    const length = Math.max(Math.abs(dx), Math.abs(dy)) / cellSize;
+    const length = measure(start, end, cellSize);
     const at = (distance: number): Point => {
       const share = (distance - walked) / length;
       return { x: start.x + dx * share, y: start.y + dy * share };
@@ -52,8 +84,7 @@ export function colorPath(places: readonly Point[], speed: number, cellSize: num
     walked += length;
     return points.slice(1).map((to, step) => {
       const from = reached[step]!;
-      const color = from < speed ? WITHIN_SPEED : from < speed * 2 ? WITH_DASH : TOO_FAR;
-      return { from: points[step]!, to, color };
+      return { from: points[step]!, to, color: pickColor(from, speed) };
     });
   });
 }

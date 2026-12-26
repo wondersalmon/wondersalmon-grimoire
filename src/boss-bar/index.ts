@@ -2,6 +2,7 @@ import type { TokenMenuContext, TokenTarget } from '../shared/vttg';
 import { runCleanups } from '../shared/cleanup';
 import type { Feature } from '../shared/featureRunner';
 import { watchChoice } from '../shared/look';
+import { openSettings } from '../settings/opener';
 import { addToOverlay } from '../overlay';
 import BossBars from './BossBars.vue';
 import { BOSS_KEY, createBossTracker, readBossMark } from './bosses';
@@ -85,6 +86,7 @@ export const bossBar: Feature = {
             fill,
             frame,
             isGM: () => api.scene.isGM(),
+            configure: () => openSettings('boss-bar'),
             rename: (target: TokenTarget, name: string) =>
               api.moduleData.set(target, BOSS_KEY, {
                 since: readBossMark(api.moduleData.get(target, BOSS_KEY))?.since ?? 0,

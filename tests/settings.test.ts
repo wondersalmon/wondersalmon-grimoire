@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { listEntries, sections } from '../src/sections';
 import { showSettings } from '../src/settings';
+import { openSettings } from '../src/settings/opener';
 import type { SettingDefinition, SettingValue } from '../src/shared/vttg';
 import { createApi } from './fakeApi';
 
@@ -147,6 +148,22 @@ describe('окно «Гримуар мастера»', () => {
     expect(numbers()).toContain('110 / 178');
     await form.get('.qol-boss-sample + button').trigger('click');
     expect(numbers()).toContain('75 / 178');
+  });
+
+  it('функция открывает окно на своих настройках', async () => {
+    const { modals } = await open();
+    openSettings('boss-bar');
+    form.unmount();
+    expect(modals.size).toBe(1);
+    const { component, props } = modals.get('modal')!;
+    form = mount(component, { props });
+    expect(form.get('[aria-selected="true"]').text()).toContain('Боевая магия');
+    expect(form.findAll('.qol-feature__look')).toHaveLength(1);
+    expect(form.find('.qol-boss-sample').exists()).toBe(true);
+
+    stops.splice(0).forEach((stop) => stop());
+    openSettings('boss-bar');
+    expect(modals.size).toBe(0);
   });
 
   it('подробности открываются значком «i»', async () => {

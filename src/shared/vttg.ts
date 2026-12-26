@@ -71,6 +71,14 @@ export interface Scene {
   readonly width?: number;
   readonly height?: number;
   readonly gridSettings?: { cellSize?: number };
+  /** Стены, двери, окна и рисунки. */
+  readonly drawings?: ReadonlyArray<{
+    type?: string;
+    points?: readonly number[];
+    blocksVision?: boolean;
+    doorState?: string;
+    floorId?: string;
+  }>;
 }
 
 /** Актёр или существо. Поля `system` у каждой системы свои. */
@@ -255,6 +263,28 @@ export interface PixiGraphics {
   destroy(): void;
 }
 
+/** Используемая часть `Text` из Pixi 8. */
+export interface PixiText {
+  text: string;
+  visible: boolean;
+  readonly style: { fill: number | string; fontSize: number };
+  readonly anchor: { set(x: number, y: number): void };
+  readonly position: { set(x: number, y: number): void };
+}
+
+export interface PixiTextOptions {
+  text: string;
+  /** Плотность рисунка: при 1 текст мылится, когда карту приближают. */
+  resolution?: number;
+  style: {
+    fontFamily: string;
+    fontSize: number;
+    fontWeight: 'bold';
+    fill: number | string;
+    stroke: { color: number | string; width: number; join: 'round' };
+  };
+}
+
 /** Сетка сцены. Поля проверены в VTTG 1.0.137. */
 export interface GridSettings {
   shape?: string;
@@ -265,8 +295,11 @@ export interface GridSettings {
 }
 
 export interface CanvasLayerContext {
-  container: { addChild(child: PixiGraphics): unknown };
-  pixi: { Graphics: new () => PixiGraphics };
+  container: { addChild(child: PixiGraphics | PixiText): unknown };
+  pixi: {
+    Graphics: new () => PixiGraphics;
+    Text: new (options: PixiTextOptions) => PixiText;
+  };
   scene: { readonly id: string };
   /** Этаж слоя `per-floor`, у остальных `null`. */
   floorId: string | null;

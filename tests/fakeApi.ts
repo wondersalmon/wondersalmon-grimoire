@@ -2,6 +2,7 @@ import { type Component, reactive, shallowReactive, shallowRef } from 'vue';
 
 import type {
   CanvasLayerContext,
+  GridSettings,
   ChatMessage,
   DataTarget,
   Encounter,
@@ -10,6 +11,9 @@ import type {
   ModuleApi,
   Note,
   PixiGraphics,
+  PixiText,
+  PixiTextOptions,
+  Scene,
   SceneFloor,
   SceneToken,
   SettingDefinition,
@@ -74,6 +78,20 @@ export class FakeGraphics implements PixiGraphics {
   }
 }
 
+/** Надпись Pixi. */
+export class FakeText implements PixiText {
+  text: string;
+  visible = true;
+  style: PixiText['style'];
+  place = { x: 0, y: 0 };
+  anchor = { set: () => {} };
+  position = { set: (x: number, y: number) => void (this.place = { x, y }) };
+  constructor({ text, style }: PixiTextOptions) {
+    this.text = text;
+    this.style = style;
+  }
+}
+
 /** Поддельный API VTTG. Повторяет только то, что обещает документация. */
 export function createApi(
   settings: Record<string, SettingValue> = {},
@@ -87,6 +105,7 @@ export function createApi(
   const displays = new Map<string, Component>();
   const decorations = new Map<string, Decoration>();
   const layers = new Map<string, Layer>();
+  const walls: Array<NonNullable<Scene['drawings']>[number]> = [];
   const menu = new Map<string, AnyMenuItem>();
   const tokenData = new Map<string, unknown>();
   const tokens: TokenDecorationContext[] = [];
@@ -170,7 +189,7 @@ export function createApi(
         const id = currentSceneId.value;
         if (id === null) return null;
         const size = { width: 2000, height: 2000, gridSettings: { cellSize: 50 } };
-        return { id, tokens: id === 'scene' ? [...places.values()] : [], ...size };
+        return { id, tokens: id === 'scene' ? [...places.values()] : [], drawings: walls, ...size };
       },
       floors: {
         getFloors: () => [...floors.values()],
@@ -368,6 +387,7 @@ export function createApi(
       const isNew = turn && (turn.actorId !== before?.actorId || turn.round !== before.round);
       if (isNew) emit('combat:turn-started', turn);
     },
+    walls,
     viewFloor(floorId: string) {
       viewedFloor = floorId;
       floorListeners.forEach((listener) => listener());
@@ -377,14 +397,19 @@ export function createApi(
     change: (key: string, value: SettingValue) => listeners.get(key)?.forEach((handler) => handler(value)),
     dispose: () => disposers.forEach((handler) => handler()),
     /** Открывает этаж сцены и возвращает то, что на нём нарисовано сейчас. */
-    openFloor(layerId: string, floorId = 'base') {
+    openFloor(layerId: string, floorId = 'base', settings?: GridSettings) {
       const drawn: FakeGraphics[] = [];
+      const labels: FakeText[] = [];
       const context: CanvasLayerContext = {
-        container: { addChild: (child) => drawn.push(child as FakeGraphics) },
-        pixi: { Graphics: FakeGraphics },
+        container: {
+          addChild: (child) =>
+            child instanceof FakeText ? labels.push(child) : drawn.push(child as FakeGraphics),
+        },
+        pixi: { Graphics: FakeGraphics, Text: FakeText },
         scene: { id: 'scene' },
         floorId,
         grid: {
+          settings,
           cellAtPoint: (x, y) => ({ column: Math.floor(x / 50), row: Math.floor(y / 50) }),
           cellCenter: (cell) => {
             const { column, row } = cell as { column: number; row: number };
@@ -395,7 +420,7 @@ export function createApi(
         onFloorChange: (listener) => void floorListeners.add(listener),
       };
       const close = layers.get(layerId)!.create(context);
-      return { visible: () => drawn.filter((it) => !it.destroyed), close };
+      return { visible: () => drawn.filter((it) => !it.destroyed), labels, close };
     },
     moveToken(tokenId: string, place: Place) {
       places.set(tokenId, { ...places.get(tokenId), ...place, id: tokenId });

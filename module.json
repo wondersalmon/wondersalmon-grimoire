@@ -196,14 +196,14 @@
       "key": "turn-ring-shape",
       "label": "Кольцо хода: вид",
       "type": "select",
-      "default": "solid",
+      "default": "runes",
       "options": [
+        { "value": "runes", "label": "Руны" },
         { "value": "solid", "label": "Сплошное" },
         { "value": "double", "label": "Двойное" },
         { "value": "glow", "label": "Со свечением" },
         { "value": "square", "label": "Квадратная рамка" },
         { "value": "dashed", "label": "Пунктир" },
-        { "value": "runes", "label": "Руны" },
         { "value": "spikes", "label": "Шипы" },
         { "value": "flame", "label": "Пламя" }
       ],
@@ -214,13 +214,13 @@
       "key": "turn-ring-color",
       "label": "Кольцо хода: цвет",
       "type": "select",
-      "default": "coral",
+      "default": "blue",
       "options": [
+        { "value": "blue", "label": "Синий" },
         { "value": "coral", "label": "Коралловый" },
         { "value": "red", "label": "Красный" },
         { "value": "gold", "label": "Золотой" },
         { "value": "green", "label": "Зелёный" },
-        { "value": "blue", "label": "Синий" },
         { "value": "violet", "label": "Фиолетовый" },
         { "value": "white", "label": "Белый" }
       ],
@@ -243,7 +243,7 @@
     {
       "key": "turn-origin",
       "label": "Начало хода",
-      "description": "Контур там, где токен начал ход. У чудовищ его видит только мастер.",
+      "description": "Контур там, где токен начал ход, путь и пройденное расстояние. У чудовищ их видит только мастер.",
       "type": "boolean",
       "default": true,
       "scope": "world",

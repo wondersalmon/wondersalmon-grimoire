@@ -1,7 +1,11 @@
+import type { Point } from '../shared/vttg';
+
 /** Сколько замеров подряд токен стоит, чтобы запомнить его место. */
 const REST_SAMPLES = 4;
 /** Сколько замеров подряд токена не видно, чтобы поставить призрака. */
 const LOST_SAMPLES = 3;
+/** Столько миллисекунд после пропажи ждём от мастера, где враг скрылся. */
+const EXIT_WAIT = 1500;
 const LIFETIME_ROUNDS = 2;
 const LIFETIME_MS = 60_000;
 
@@ -29,6 +33,8 @@ interface Track {
    * едва остановившегося токена выдало бы, куда ушёл враг.
    */
   rested: Place | null;
+  /** Где он скрылся с глаз: это место присылает мастер. */
+  exit: Place | null;
   missed: number;
   /** Когда враг пропал. Есть только у призрака. */
   lostAt: Clock | null;
@@ -51,20 +57,23 @@ export function createGhostMemory() {
   function see(tokenId: string, place: Place): void {
     const known = tracks.get(tokenId);
     if (!known || known.lostAt) {
-      tracks.set(tokenId, { current: place, still: 1, rested: null, missed: 0, lostAt: null });
+      tracks.set(tokenId, { current: place, still: 1, rested: null, exit: null, missed: 0, lostAt: null });
       return;
     }
     known.still = isSamePlace(known.current, place) ? known.still + 1 : 1;
     known.current = place;
     known.missed = 0;
-    if (known.still >= REST_SAMPLES) known.rested = place;
+    if (known.still < REST_SAMPLES) return;
+    known.rested = place;
+    // Дошёл и остановился на виду, значит, никуда не скрылся.
+    if (known.still === REST_SAMPLES) known.exit = null;
   }
 
   function miss(tokenId: string, track: Track, now: Clock): void {
     track.missed += 1;
     track.still = 0;
     if (track.missed < LOST_SAMPLES) return;
-    if (track.rested) track.lostAt = now;
+    if (track.rested || track.exit) track.lostAt = now;
     else tracks.delete(tokenId);
   }
 
@@ -89,7 +98,16 @@ export function createGhostMemory() {
       }
     },
     getGhosts: (): Place[] =>
-      [...tracks.values()].flatMap(({ rested, lostAt }) => (rested && lostAt ? [rested] : [])),
+      [...tracks.values()].flatMap(({ rested, exit, lostAt }) => {
+        const place = exit ?? rested;
+        return place && lostAt ? [place] : [];
+      }),
+    /** Мастер прислал, где враг скрылся. О тех, кого игрок не видел, не слушаем. */
+    setExit(tokenId: string, { x, y }: Point, time: number): void {
+      const track = tracks.get(tokenId);
+      if (!track || (track.lostAt && time - track.lostAt.time > EXIT_WAIT)) return;
+      track.exit = { ...track.current, x, y };
+    },
     forget: (tokenId: string) => void tracks.delete(tokenId),
     /** Стирает призраков, а о тех, кто на виду, помнит дальше. */
     clearGhosts(): void {

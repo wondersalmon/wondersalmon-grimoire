@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 
 import { bossBar } from '../src/boss-bar';
+import { provideSettings } from '../src/settings/opener';
 import { GRACE_PERIOD } from '../src/shared/healthProbe';
 import type { TokenDisplayProps } from '../src/shared/vttg';
 import { createApi } from './fakeApi';
@@ -68,6 +69,22 @@ describe('босс-бар', () => {
 
     await select('boss-hide');
     expect(overlay.find('.qol-boss').exists()).toBe(false);
+  });
+
+  it('шестерёнка открывает настройки босс-бара, игроку её не видно', async () => {
+    const opened: Array<string | undefined> = [];
+    const withdraw = provideSettings((key) => void opened.push(key));
+    const { overlay, select } = setup();
+    await select('boss-show');
+    await overlay.get('[aria-label="Настроить вид босс-бара"]').trigger('click');
+    expect(opened).toEqual(['boss-bar']);
+    withdraw();
+    cleanup();
+
+    const guest = setup(false);
+    await guest.select('boss-show');
+    expect(guest.overlay.find('.qol-boss').exists()).toBe(true);
+    expect(guest.overlay.find('.qol-boss__gear').exists()).toBe(false);
   });
 
   it('меняет оформление сразу', async () => {

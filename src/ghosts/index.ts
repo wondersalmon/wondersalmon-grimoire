@@ -5,6 +5,7 @@ import type {
   ModuleApi,
   PixiGraphics,
   PixiNode,
+  Point,
   SceneToken,
   TokenDecorationContext,
   WorldEntity,
@@ -12,17 +13,22 @@ import type {
 import { hasOwner } from '../turnOrder';
 import { drawGhost } from './drawing';
 import { type Clock, createGhostMemory, type Place } from './memory';
+import { findExit, findObstacles } from './sight';
 
 const ID = 'ghosts';
 const GONE = 'ghosts:gone';
+const EXIT = 'ghosts:exit';
 const SAMPLE_MS = 100;
 
 /**
+ * Клиент мастера знает о врагах то, чего не знает игрок.
+ *
  * Скрытый или удалённый токен игрок не отличает от ушедшего за стену: сервер
  * просто перестаёт его присылать. Отличает мастер и сообщает, кого забыть.
  */
-function announceGone(api: ModuleApi, onStop: (cleanup: () => void) => void): void {
+function helpPlayers(api: ModuleApi, onStop: (cleanup: () => void) => void): void {
   const hidden = new Map<string, boolean>();
+  const tokens = new Map<string, TokenDecorationContext>();
   const announce = (tokenId: string) => api.socket.emit(GONE, { tokenId });
 
   function check({ tokenId, getToken }: TokenDecorationContext): void {
@@ -33,15 +39,65 @@ function announceGone(api: ModuleApi, onStop: (cleanup: () => void) => void): vo
     hidden.set(tokenId, isHidden);
   }
 
-  api.canvas.registerTokenDecoration({ id: ID, create: check, update: check });
+  /**
+   * Ушёл за стену — игроку приходит только пропажа токена, без направления. Поэтому
+   * каждому игроку мастер считает, где враг скрылся от его персонажей. Конец пути не
+   * посылаем. VTTG сообщает только начало и конец, поэтому путь считаем прямым.
+   */
+  function announceExit(sceneId: string, tokenId: string, to: Point, from: Point): void {
+    const scene = api.scene.getCurrentScene();
+    const mover = tokens.get(tokenId);
+    const token = mover?.getToken();
+    const entity = mover?.getEntity();
+    const cellSize = scene?.gridSettings?.cellSize;
+    if (scene?.id !== sceneId || !cellSize || !mover || !token || !entity) return;
+    if (token.hidden || !isEnemy(token, entity)) return;
+
+    const { floorId = 'base' } = token;
+    const viewers = new Map<string, Point[]>();
+    for (const context of tokens.values()) {
+      const place = context.getToken();
+      if (context.sceneId !== sceneId || !place || (place.floorId ?? 'base') !== floorId) continue;
+      const half = context.getSize() / 2;
+      const eye = { x: place.x + half, y: place.y + half };
+      for (const userId of context.getEntity()?.ownerIds ?? []) {
+        if (userId) viewers.set(userId, [...(viewers.get(userId) ?? []), eye]);
+      }
+    }
+
+    const half = mover.getSize() / 2;
+    const middle = ({ x, y }: Point) => ({ x: x + half, y: y + half });
+    const obstacles = findObstacles(scene.drawings, floorId);
+    viewers.forEach((eyes, userId) => {
+      const exit = findExit(middle(from), middle(to), eyes, obstacles, cellSize);
+      if (!exit) return;
+      const place = { x: Math.round(exit.x - half), y: Math.round(exit.y - half) };
+      api.socket.emit(EXIT, { tokenId, ...place }, { to: [userId] });
+    });
+  }
+
+  api.canvas.registerTokenDecoration({
+    id: ID,
+    create(context) {
+      tokens.set(context.tokenId, context);
+      check(context);
+      return () => {
+        if (tokens.get(context.tokenId) === context) tokens.delete(context.tokenId);
+      };
+    },
+    update: check,
+  });
   onStop(() => api.canvas.unregisterTokenDecoration(ID));
 
-  const hookId = api.hooks.on('token:deleted', (_sceneId, tokenId) => {
-    // О скрытии уже сообщили, а скрытый с самого начала токен игроки не видели.
-    if (!hidden.get(tokenId)) announce(tokenId);
-    hidden.delete(tokenId);
-  });
-  onStop(() => api.hooks.off(hookId));
+  const hookIds = [
+    api.hooks.on('token:moved', announceExit),
+    api.hooks.on('token:deleted', (_sceneId, tokenId) => {
+      // О скрытии уже сообщили, а скрытый с самого начала токен игроки не видели.
+      if (!hidden.get(tokenId)) announce(tokenId);
+      hidden.delete(tokenId);
+    }),
+  ];
+  onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
 }
 
 /** Все, кроме персонажей игроков и дружественных существ. */
@@ -156,6 +212,15 @@ function showGhosts(api: ModuleApi, onStop: (cleanup: () => void) => void): void
     }),
   );
 
+  onStop(
+    api.socket.on(EXIT, (payload) => {
+      const { tokenId, x, y } = (payload ?? {}) as Record<string, unknown>;
+      if (typeof tokenId !== 'string' || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      memory.setExit(tokenId, { x: x as number, y: y as number }, Date.now());
+      redraw();
+    }),
+  );
+
   const hookId = api.hooks.on('combat:ended', () => {
     memory.clearGhosts();
     redraw();
@@ -167,11 +232,11 @@ function showGhosts(api: ModuleApi, onStop: (cleanup: () => void) => void): void
 }
 
 /**
- * «Призраки врагов»: там, где игрок в последний раз видел врага, остаётся призрак. У
+ * «Призраки врагов»: там, где враг скрылся с глаз игрока, остаётся призрак. У
  * каждого игрока призраки свои, мастер видит всех и так.
  */
 export const ghosts: Feature = {
   key: ID,
   start: (api) =>
-    withCleanups((onStop) => (api.scene.isGM() ? announceGone : showGhosts)(api, onStop)),
+    withCleanups((onStop) => (api.scene.isGM() ? helpPlayers : showGhosts)(api, onStop)),
 };

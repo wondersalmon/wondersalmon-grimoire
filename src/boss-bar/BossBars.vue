@@ -3,6 +3,7 @@ import { computed, type ComputedRef, nextTick, ref, type ShallowRef, useTemplate
 
 import type { TokenTarget } from '../shared/vttg';
 import { fillWidth } from '../shared/fraction';
+import GearIcon from '../settings/GearIcon.vue';
 import { type Boss, NAME_LIMIT } from './bosses';
 import type { BossFrame } from './look';
 
@@ -16,6 +17,7 @@ const props = defineProps<{
   fill: Readonly<ShallowRef<string>>;
   frame: Readonly<ShallowRef<BossFrame>>;
   isGM: () => boolean;
+  configure: () => void;
   rename: (target: TokenTarget, name: string) => Promise<unknown>;
   remove: (target: TokenTarget) => Promise<unknown>;
 }>();
@@ -92,6 +94,15 @@ function finishRenaming({ target, name }: Boss): void {
           ✎
         </button>
         <span v-if="!boss.name" class="qol-muted qol-boss__note">игроки видят «Босс»</span>
+        <button
+          class="qol-button qol-boss__gear"
+          type="button"
+          title="Настроить вид"
+          aria-label="Настроить вид босс-бара"
+          @click="configure"
+        >
+          <GearIcon />
+        </button>
         <button
           class="qol-button"
           type="button"
@@ -175,6 +186,15 @@ function finishRenaming({ target, name }: Boss): void {
   white-space: nowrap;
 }
 
+.qol-boss__gear svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
 .qol-boss__text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -186,9 +206,9 @@ function finishRenaming({ target, name }: Boss): void {
     flex-wrap: wrap;
   }
 
-  /* Место под крестик, он есть только у мастера. */
+  /* Место под шестерёнку и крестик, они есть только у мастера. */
   .qol-button.qol-boss__name {
-    max-width: calc(100% - 40px);
+    max-width: calc(100% - 68px);
   }
 
   .qol-boss__note {

@@ -144,16 +144,17 @@ const runes: DrawRing = (ring, half, style) => {
 };
 
 const shape: Choices<RingShape> = {
+  runes: { draw: runes, isSpinning: true },
   solid: { draw: solid },
   double: { draw: double },
   glow: { draw: glow },
   square: { draw: square },
   dashed: { draw: dashed },
-  runes: { draw: runes, isSpinning: true },
   spikes: { draw: spikes },
   flame: { draw: flame },
 };
-const color: Choices<string> = { ...COLORS, white: '#ffffff' };
+const { blue, ...others } = COLORS;
+const color: Choices<string> = { blue, ...others, white: '#ffffff' };
 const width: Choices<number> = { normal: 5, thin: 3, thick: 8 };
 
 export const ringLook = {

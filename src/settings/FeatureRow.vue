@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, useTemplateRef } from 'vue';
 
 import type { SettingDefinition, SettingValue } from '../shared/vttg';
 import type { FeatureEntry, SettingValues } from '../sections';
+import GearIcon from './GearIcon.vue';
 import SwitchInput from './SwitchInput.vue';
 
 const props = defineProps<{
@@ -12,6 +13,8 @@ const props = defineProps<{
   save: (key: string, value: SettingValue) => Promise<boolean>;
   /** Выключен весь раздел. */
   isDisabled: boolean;
+  /** Ради этой функции открыли окно: показываем её сразу и раскрытой. */
+  isTarget?: boolean;
 }>();
 
 const key = computed(() => props.entry.feature.key);
@@ -36,7 +39,11 @@ const isChanged = computed(() =>
 );
 
 const isHintOpen = ref(false);
-const isLookOpen = ref(false);
+const isLookOpen = ref(props.isTarget);
+const row = useTemplateRef<HTMLElement>('row');
+onMounted(() => {
+  if (props.isTarget) row.value?.scrollIntoView({ block: 'start' });
+});
 
 async function change(field: SettingDefinition, event: Event): Promise<void> {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
@@ -54,7 +61,7 @@ async function reset(): Promise<void> {
 </script>
 
 <template>
-  <div class="qol-feature" :class="{ 'qol-feature--off': isDisabled || values[key] !== true }">
+  <div ref="row" class="qol-feature" :class="{ 'qol-feature--off': isDisabled || values[key] !== true }">
     <div class="qol-feature__row">
       <div class="qol-feature__name">
         {{ name }}
@@ -71,12 +78,7 @@ async function reset(): Promise<void> {
           :disabled="isDisabled"
           @click="isLookOpen = !isLookOpen"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" />
-            <path
-              d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2"
-            />
-          </svg>
+          <GearIcon />
         </button>
         <button
           type="button"

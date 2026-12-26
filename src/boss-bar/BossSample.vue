@@ -46,6 +46,7 @@ const look = {
   fill,
   frame,
   isGM: () => false,
+  configure: () => {},
   rename: ignore,
   remove: ignore,
 };

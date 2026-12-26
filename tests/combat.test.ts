@@ -7,7 +7,7 @@ import { addSelected } from '../src/add-selected';
 import { removeDefeated } from '../src/remove-defeated';
 import { turnOrigin } from '../src/turn-origin';
 import {
-  colorPath,
+  colorPath, describePath,
   readSpeed,
   TOO_FAR,
   WITH_DASH,
@@ -77,7 +77,8 @@ describe('следующий в очереди', () => {
 
 describe('твой ход', () => {
   function setup() {
-    const fake = createApi({}, { isGM: false });
+    // Сплошное кольцо — один контур, его проще считать.
+    const fake = createApi({ 'turn-ring-shape': 'solid' }, { isGM: false });
     stop = turnRing.start(fake.api);
     const drawn = Object.fromEntries(
       ['hero', 'ogre', 'rat'].map((id) => [id, fake.addToken(...place(id)).drawn[0]!]),
@@ -103,12 +104,12 @@ describe('твой ход', () => {
     const { addToken, change, setEncounter, ringed, next } = setup();
     const { drawn } = addToken(...place('ogre'));
     setEncounter(encounter(0));
-    expect(drawn[0]!.strokeLook).toEqual({ color: '#ff8a70', width: 5 });
+    expect(drawn[0]!.strokeLook).toEqual({ color: '#60a5fa', width: 5 });
 
-    change('turn-ring-color', 'blue');
+    change('turn-ring-color', 'coral');
     change('turn-ring-width', 'thick');
     await nextTick();
-    expect(drawn[0]!.strokeLook).toEqual({ color: '#60a5fa', width: 8 });
+    expect(drawn[0]!.strokeLook).toEqual({ color: '#ff8a70', width: 8 });
     for (const [shape, strokes] of [['double', 2], ['glow', 3], ['square', 1]] as const) {
       change('turn-ring-shape', shape);
       await nextTick();
@@ -258,6 +259,27 @@ describe('откуда начал ход', () => {
     vi.useRealTimers();
   });
 
+  it('подписывает пройденное там, где токен стоит сейчас', () => {
+    const fake = createApi();
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    const settings = { shape: 'square', cellSize: 50, scale: 5, units: 'ft' };
+    const { labels } = fake.openFloor('turn-origin-distance', 'base', settings);
+    const shown = () => labels.filter(({ visible }) => visible).map(({ text }) => text);
+
+    fake.setEncounter(encounter(0));
+    expect(shown()).toEqual([]);
+    fake.api.tokens.move('scene', 'token-ogre', { x: 225, y: 25 });
+    fake.api.tokens.move('scene', 'token-ogre', { x: 225, y: 125 });
+    expect(shown()).toEqual(['30 фт']);
+    expect(labels[0]!.place.x).toBe(225);
+    fake.viewFloor('attic');
+    expect(shown()).toEqual([]);
+    fake.viewFloor('base');
+    fake.emit('combat:ended', 'fight');
+    expect(shown()).toEqual([]);
+  });
+
   it('игроку не выдаёт, где стояло чудовище', () => {
     const { setEncounter, walk, isShown } = setup(false);
     setEncounter(encounter(0));
@@ -299,6 +321,21 @@ describe('цвет пройденного пути', () => {
       [600, WITH_DASH],
       [700, TOO_FAR],
     ]);
+  });
+
+  it.each([
+    ['в пределах скорости', line(0, 4), 6, grid, '20 / 30 фт', WITHIN_SPEED],
+    ['ровно скорость', line(0, 4, 6), 6, grid, '30 / 30 фт', WITHIN_SPEED],
+    ['туда и обратно складывается', line(0, 4, 0), 6, grid, '40 / 30 фт', WITH_DASH],
+    ['дальше «Рывка»', line(0, 13), 6, grid, '65 / 30 фт', TOO_FAR],
+    ['метры', line(0, 3), 6, { ...grid, scale: 1.5, units: 'm' }, '4,5 / 9 м', WITHIN_SPEED],
+    ['скорость неизвестна', line(0, 3), null, grid, '15 фт', null],
+  ])('подпись: %s', (_, places, speed, settings, text, color) => {
+    expect(describePath(places, speed, settings)).toEqual({ text, color });
+  });
+
+  it('на гексах подписи нет', () => {
+    expect(describePath(line(0, 3), 6, { ...grid, shape: 'hex' })).toBeNull();
   });
 
   it('ровно на скорости ещё зелёный, диагональ — одна клетка', () => {

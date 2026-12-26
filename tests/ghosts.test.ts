@@ -2,11 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ghosts } from '../src/ghosts';
+import { findExit, findObstacles } from '../src/ghosts/sight';
 import type { Encounter } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
 const RAT = 'token-rat';
 const GONE = 'ghosts:gone';
+const EXIT = 'ghosts:exit';
 /** Дольше, чем нужно, чтобы запомнить место или поставить призрака. */
 const A_MOMENT = 500;
 
@@ -82,6 +84,57 @@ describe('призрак у игрока', () => {
     walk(900);
     wait();
     expect(shown()).toEqual([100]);
+  });
+
+  it('встаёт там, где враг скрылся, если мастер это прислал', () => {
+    const { put, wait, removeToken, receive, shown } = setupPlayer();
+    // За стену: токен пропадает сразу, сообщение приходит до или после.
+    put();
+    wait();
+    receive(EXIT, { tokenId: RAT, x: 250, y: 100 });
+    removeToken(RAT);
+    wait();
+    expect(shown()).toEqual([250]);
+
+    put();
+    wait();
+    removeToken(RAT);
+    wait();
+    receive(EXIT, { tokenId: RAT, x: 300, y: 100 });
+    expect(shown()).toEqual([300]);
+    // О том, что было потом, игрок знать не может.
+    wait(3000);
+    receive(EXIT, { tokenId: RAT, x: 700, y: 100 });
+    receive(EXIT, { tokenId: RAT, x: 'x', y: 100 });
+    receive(EXIT, null);
+    expect(shown()).toEqual([300]);
+  });
+
+  it('в темноту: токен доезжает до конца, а призрак остаётся на границе', () => {
+    const { put, walk, wait, conceal, receive, shown } = setupPlayer();
+    put();
+    wait();
+    receive(EXIT, { tokenId: RAT, x: 250, y: 100 });
+    wait(100);
+    for (const x of [200, 300, 400]) {
+      walk(x);
+      wait(100);
+    }
+    conceal(RAT);
+    wait();
+    expect(shown()).toEqual([250]);
+  });
+
+  it('забывает присланное, если враг остановился на виду', () => {
+    const { put, walk, wait, removeToken, receive, shown } = setupPlayer();
+    put();
+    wait();
+    receive(EXIT, { tokenId: RAT, x: 250, y: 100 });
+    walk(400);
+    wait();
+    removeToken(RAT);
+    wait();
+    expect(shown()).toEqual([400]);
   });
 
   it('запоминает новое место, если враг на нём постоял', () => {
@@ -326,10 +379,65 @@ describe('призраки у мастера', () => {
     expect(calls).toEqual([message, message]);
   });
 
+  it('присылает владельцу персонажа, где враг скрылся за стеной', () => {
+    const { addToken, entities, moveToken, api, calls, walls } = setup({ isGM: true });
+    entities.push({ id: 'hero', ownerIds: ['anna'] }, { id: 'far', ownerIds: ['boris'] });
+    walls.push({ type: 'wall', points: [300, 0, 300, 90], blocksVision: true });
+    addToken({ sceneId: 'scene', tokenId: 'token-hero' }, { x: 100, y: 0, actorId: 'hero' });
+    addToken({ sceneId: 'scene', tokenId: 'token-far' }, { x: 1500, y: 900, actorId: 'far' });
+    addToken({ sceneId: 'scene', tokenId: RAT }, { x: 200, y: 200, actorId: 'rat' });
+    api.tokens.move('scene', RAT, { x: 625, y: 25 });
+
+    const sent = () => calls.filter(([name]) => name === 'socket.emit');
+    expect(sent()).toHaveLength(1);
+    const [, name, payload, options] = sent()[0] as [string, string, { x: number; y: number }, unknown];
+    expect([name, options]).toEqual([EXIT, { to: ['anna'] }]);
+    expect(payload.x).toBeGreaterThan(300);
+    expect(payload.x).toBeLessThan(500);
+
+    moveToken(RAT, { x: 200, y: 200, hidden: true });
+    calls.length = 0;
+    api.tokens.move('scene', RAT, { x: 625, y: 25 });
+    expect(sent()).toEqual([]);
+  });
+
   it('об удалении скрытого токена игрокам не сообщают', () => {
     const { addToken, emit, calls } = setup({ isGM: true });
     addToken({ sceneId: 'scene', tokenId: RAT }, { x: 100, y: 100, hidden: true });
     emit('token:deleted', 'scene', RAT);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('где враг скрылся', () => {
+  const eye = [{ x: 0, y: 0 }];
+  const wall = { points: [100, -50, 100, 50], blocksVision: true };
+  const exit = (to: { x: number; y: number }, drawings: object[], from = { x: 50, y: 0 }) =>
+    findExit(from, to, eye, findObstacles(drawings, 'base'), 50);
+
+  it('перед стеной, на границе дальности и нигде, если видно до конца', () => {
+    expect(exit({ x: 150, y: 0 }, [wall])!.x).toBeCloseTo(97, -1);
+    expect(exit({ x: 900, y: 0 }, [])!.x).toBeCloseTo(600, -1);
+    expect(exit({ x: 150, y: 0 }, [])).toBeNull();
+  });
+
+  it('с самого начала не видно — не угадывает', () => {
+    expect(exit({ x: 50, y: 0 }, [wall], { x: 150, y: 0 })).toBeNull();
+    expect(findExit({ x: 0, y: 0 }, { x: 9, y: 0 }, [], [], 50)).toBeNull();
+  });
+
+  it.each([
+    ['открытая дверь', { ...wall, type: 'door', doorState: 'open' }],
+    ['окно', { ...wall, type: 'window', blocksVision: false }],
+    ['стена другого этажа', { ...wall, floorId: 'attic' }],
+    ['рисунок без точек', { type: 'text' }],
+  ])('не мешает: %s', (_, drawing) => {
+    expect(exit({ x: 150, y: 0 }, [drawing])).toBeNull();
+  });
+
+  it('закрытая дверь и вторая сторона ломаной мешают', () => {
+    expect(exit({ x: 150, y: 0 }, [{ ...wall, type: 'door', doorState: 'closed' }])).not.toBeNull();
+    const corner = { points: [100, -90, 100, -50, 100, 50], blocksVision: true };
+    expect(exit({ x: 150, y: 0 }, [corner])).not.toBeNull();
   });
 });
