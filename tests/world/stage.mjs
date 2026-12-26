@@ -98,7 +98,12 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
       }
     };
     for (const [what, action] of extraTidy) await tidy(what, () => action({ gm, player }));
-    await tidy('токены и бой', () => fixture({ ...scene, tokens: [] }));
+    // Чужой бой `fixture` не тронет: подготовка стола не началась бы, если бы он уже шёл.
+    await tidy('бой', async () => {
+      if ((await gm.state()).combat) await gm.call('combat.end');
+      await gm.wait('!api.combat.getEncounter()?.isActive');
+    });
+    await tidy('токены', () => fixture({ ...scene, tokens: [] }));
     if (made.hero) await tidy('герой', () => gm.call('actors.remove', made.hero));
     if (made.rat) await tidy('крыса', () => gm.call('creatures.remove', made.rat));
     await tidy('чат', async () => {
