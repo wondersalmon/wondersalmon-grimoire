@@ -137,6 +137,17 @@ describe('призрак у игрока', () => {
     expect(shown()).toEqual([400]);
   });
 
+  it('забывает опоздавшее, если враг так и стоит на виду', () => {
+    const { put, wait, removeToken, receive, shown } = setupPlayer();
+    put();
+    wait();
+    receive(EXIT, { tokenId: RAT, x: 250, y: 100 });
+    wait(3000);
+    removeToken(RAT);
+    wait();
+    expect(shown()).toEqual([100]);
+  });
+
   it('запоминает новое место, если враг на нём постоял', () => {
     const { put, walk, wait, conceal, shown } = setupPlayer();
     put();

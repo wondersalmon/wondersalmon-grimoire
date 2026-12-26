@@ -31,8 +31,13 @@ async function prepare(version) {
   if (git('branch', '--show-current') !== 'main') fail('Выпускать можно только из ветки main');
   if (git('status', '--porcelain')) fail('Есть незакоммиченные изменения');
   git('fetch', '--quiet', '--tags', 'origin');
+  if (!git('branch', '--remotes', '--list', 'origin/main')) fail('На GitHub ещё нет main: один раз отправьте её, git push -u origin main');
   if (git('rev-list', '--count', 'HEAD..origin/main') !== '0') fail('В origin/main есть новые коммиты: git pull');
+  // Токену CI нельзя отправлять новые файлы workflow, и main осталась бы старой.
+  if (git('diff', '--name-only', 'origin/main', 'HEAD', '--', '.github')) fail('Изменения в .github сначала отправьте в main: git push origin main');
   if (git('tag', '--list', `v${version}`)) fail(`Метка v${version} уже есть`);
+
+  if (spawnSync(process.execPath, ['scripts/emails.mjs'], { stdio: 'inherit' }).status !== 0) fail('Сначала уберите почту');
 
   const manifest = await readJson('module.json');
   // Самый первый выпуск идёт с той версией, что уже записана в файлах.

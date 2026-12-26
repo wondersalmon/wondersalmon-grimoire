@@ -10,10 +10,10 @@ const FEET: Readonly<Record<string, number>> = { ft: 1, m: 5 / 1.5 };
 
 const UNIT_NAMES: Readonly<Record<string, string>> = { ft: 'фт', m: 'м' };
 
-export interface PathPart {
-  from: Point;
-  to: Point;
-  color: number;
+/** Клетка пути: левый верхний угол в пикселях сцены. */
+export interface Cell extends Point {
+  /** Докуда хватило скорости. `null` — скорость неизвестна. */
+  color: number | null;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -65,26 +65,42 @@ export function describePath(
 }
 
 /**
- * Делит каждый переход между остановками на части по цветам: до скорости, с «Рывком» и
- * дальше.
+ * Клетки, по которым прошёл токен, вместе с начальной. Переход считаем прямым: точек
+ * поворота VTTG не сообщает. Берём только участки этажа `floorId`. Клетка, где токен был дважды, берёт последний цвет.
  */
-export function colorPath(places: readonly Point[], speed: number, cellSize: number): PathPart[][] {
+export function tracePath(
+  places: ReadonlyArray<Point & { floorId: string }>,
+  size: number,
+  speed: number | null,
+  { cellSize = 0, offsetX = 0, offsetY = 0 }: GridSettings,
+  floorId: string,
+): Cell[] {
+  const cells = new Map<string, Cell>();
+  const width = Math.max(1, Math.round(size / cellSize));
+  const toIndex = (at: number, offset: number) =>
+    Math.round((at + size / 2 - offset) / cellSize - width / 2);
+
+  function cover({ x, y }: Point, walked: number): void {
+    const color = speed ? pickColor(walked - 0.001, speed) : null;
+    const [column, row] = [toIndex(x, offsetX), toIndex(y, offsetY)];
+    for (let index = 0; index < width * width; index += 1) {
+      const [left, top] = [column + (index % width), row + Math.floor(index / width)];
+      const cell = { x: left * cellSize + offsetX, y: top * cellSize + offsetY, color };
+      cells.set(`${left}:${top}`, cell);
+    }
+  }
+
   let walked = 0;
-  return places.slice(1).map((end, index) => {
-    const start = places[index]!;
-    const [dx, dy] = [end.x - start.x, end.y - start.y];
-    const length = measure(start, end, cellSize);
-    const at = (distance: number): Point => {
-      const share = (distance - walked) / length;
-      return { x: start.x + dx * share, y: start.y + dy * share };
-    };
-    const limits = [speed, speed * 2].filter((it) => it > walked && it < walked + length);
-    const points = [start, ...limits.map(at), end];
-    const reached = [walked, ...limits];
+  places.forEach((to, index) => {
+    const from = places[index - 1] ?? to;
+    const length = measure(from, to, cellSize);
+    const steps = Math.max(1, Math.round(length));
+    for (let step = 0; step <= steps; step += 1) {
+      const share = step / steps;
+      const at = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
+      if (from.floorId === floorId && to.floorId === floorId) cover(at, walked + length * share);
+    }
     walked += length;
-    return points.slice(1).map((to, step) => {
-      const from = reached[step]!;
-      return { from: points[step]!, to, color: pickColor(from, speed) };
-    });
   });
+  return [...cells.values()];
 }

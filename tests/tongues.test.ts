@@ -59,6 +59,7 @@ describe('руны вместо речи', () => {
     const speech = garble('<p title="Мельница">Иди <b>туда</b></p><img alt="Мельница">', 'elvish');
     expect(speech).not.toMatch(/Мельница|туда|[<>]/);
     expect(garble('<img alt="Мельница">', 'elvish')).toBe('…');
+    expect(garble('Там 🔥👨‍👩‍👧❤️!', 'elvish')).toMatch(/^[ᚠ-ᛥ]+ [ᚠ-ᛥ]+!$/u);
   });
 });
 
@@ -71,9 +72,9 @@ describe('языки', () => {
     const { speak, send } = setup();
     expect(speak('эльф')).toBeUndefined();
     const sent = send(typed('У мельницы')) as OutgoingMessage;
-    expect(sent.content).toBe('[Эльфийский] У мельницы');
+    expect(sent.content).toBe('У мельницы <em><em>Эльфийский</em></em>');
     expect(sent.restrictedContent!.userIds.sort()).toEqual(['friend', USER_ID]);
-    expect(sent.restrictedContent!.fallbackContent).toMatch(/^\[Незнакомый язык\] /);
+    expect(sent.restrictedContent!.fallbackContent).toMatch(/ <em><em>Незнакомый язык<\/em><\/em>$/);
     expect(sent.restrictedContent!.fallbackContent).not.toMatch(/мельниц|Эльф/i);
   });
 
@@ -363,7 +364,7 @@ describe('языки', () => {
     const options = picker.findAll('option').map((option) => option.text());
     expect(options).toEqual(['Обычная речь', 'Общий', 'Эльфийский']);
     await picker.get('select').setValue('elvish');
-    expect(send(typed('Привет'))).toMatchObject({ content: '[Эльфийский] Привет' });
+    expect(send(typed('Привет'))).toMatchObject({ content: 'Привет <em><em>Эльфийский</em></em>' });
     picker.unmount();
   });
 

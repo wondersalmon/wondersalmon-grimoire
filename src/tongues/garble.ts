@@ -36,7 +36,7 @@ function readText(html: string): string {
 }
 
 /**
- * Превращает речь в руны: слова той же длины, знаки препинания на месте.
+ * Превращает речь в руны: слова и эмодзи той же длины, знаки препинания на месте.
  * Одно и то же слово на одном языке пишется одинаково.
  */
 export function garble(html: string, languageId: string): string {
@@ -44,11 +44,11 @@ export function garble(html: string, languageId: string): string {
 
   const speech = readText(html)
     .slice(0, MAX_LENGTH)
-    .replace(/[\p{L}\p{N}\p{M}]+/gu, (word) => {
+    .replace(/[\p{L}\p{N}\p{M}\p{S}\u200d]+/gu, (word) => {
       const random = createRandom(hash(`${languageId}/${word.toLowerCase()}`));
       return Array.from(word, () => alphabet[random(alphabet.length)]!).join('');
     })
-    .replace(/[<>&]/g, '')
+    .replace(/&/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   return speech || '…';

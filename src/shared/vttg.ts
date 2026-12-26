@@ -289,6 +289,9 @@ export interface PixiTextOptions {
 export interface GridSettings {
   shape?: string;
   cellSize?: number;
+  /** Сдвиг сетки от угла сцены в пикселях. */
+  offsetX?: number;
+  offsetY?: number;
   /** Сколько единиц `units` в клетке. */
   scale?: number;
   units?: string;

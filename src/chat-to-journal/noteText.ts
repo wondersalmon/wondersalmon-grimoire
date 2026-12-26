@@ -6,6 +6,8 @@ const BLOCKS = 'p, div, li, blockquote, h1, h2, h3, h4, h5, h6, tr, pre';
 export function toPlainText(html: string): string {
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   body.querySelectorAll('script, style').forEach((element) => element.remove());
+  // Пометка языка из чата (см. tongues/speech.ts) иначе слилась бы с речью.
+  body.querySelectorAll('em > em:only-child').forEach((mark) => mark.replaceWith(`(${mark.textContent})`));
   body.querySelectorAll('br').forEach((element) => element.replaceWith('\n'));
   body.querySelectorAll(BLOCKS).forEach((element) => element.append('\n'));
   return body.textContent

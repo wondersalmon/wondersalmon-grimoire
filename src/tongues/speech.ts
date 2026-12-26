@@ -11,6 +11,7 @@ import { createKnowledge, type Spoken } from './knowledge';
 import LanguagePicker from './LanguagePicker.vue';
 import { createListeners } from './listeners';
 import { trackSpeaker } from './speaker';
+import './tongueMark.css';
 
 const SLOT = 'chat:composer-actions';
 const COMMAND = 'язык';
@@ -18,6 +19,12 @@ const MENU_ITEM = 'languages';
 const NO_LANGUAGES = 'Языков не знает';
 const UNKNOWN_LANGUAGE = 'Тот, за кого вы говорите, не знает выбранный язык';
 const WILL_BE_OPEN = 'Отправите ещё раз — прочитают все';
+
+/**
+ * Пометка языка. Из разметки VTTG пропускает в чат только простые теги без классов,
+ * поэтому tongueMark.css узнаёт её по двойному курсиву.
+ */
+const mark = (label: string): string => `<em><em>${escapeHtml(label)}</em></em>`;
 
 const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -116,10 +123,10 @@ export const startTongues = (api: ModuleApi): (() => void) =>
       if (!language) return;
       return {
         // Название языка видят только те, кто его понял.
-        content: `[${escapeHtml(language.label)}] ${content}`,
+        content: `${content} ${mark(language.label)}`,
         restrictedContent: {
           userIds: listeners.whoKnows(language.id),
-          fallbackContent: `[Незнакомый язык] ${garble(content, language.id)}`,
+          fallbackContent: `${garble(content, language.id)} ${mark('Незнакомый язык')}`,
         },
       };
     }

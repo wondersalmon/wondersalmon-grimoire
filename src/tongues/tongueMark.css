@@ -1,0 +1,9 @@
+/* Пометка языка: мелко, в правом нижнем углу сообщения. */
+.wrap-break-word > em > em:only-child {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: right;
+  opacity: 0.55;
+}

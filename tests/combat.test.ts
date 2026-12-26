@@ -7,9 +7,10 @@ import { addSelected } from '../src/add-selected';
 import { removeDefeated } from '../src/remove-defeated';
 import { turnOrigin } from '../src/turn-origin';
 import {
-  colorPath, describePath,
+  describePath,
   readSpeed,
   TOO_FAR,
+  tracePath,
   WITH_DASH,
   WITHIN_SPEED,
 } from '../src/turn-origin/path';
@@ -189,7 +190,7 @@ describe('твой ход', () => {
   });
 });
 
-describe('откуда начал ход', () => {
+describe('путь за ход', () => {
   function setup(isGM = true) {
     const fake = createApi({}, { isGM });
     stop = turnOrigin.start(fake.api);
@@ -280,6 +281,43 @@ describe('откуда начал ход', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('вошли посреди хода — считает с этого места', () => {
+    const fake = createApi();
+    fake.setEncounter(encounter(0));
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    const settings = { shape: 'square', cellSize: 50, scale: 5, units: 'ft' };
+    const { labels } = fake.openFloor('turn-origin-distance', 'base', settings);
+    fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
+    expect(labels[0]!.text).toBe('10 фт');
+  });
+
+  it('путь обратно складывается, а быстрая поправка — нет', () => {
+    vi.useFakeTimers();
+    const fake = createApi();
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    const settings = { shape: 'square', cellSize: 50, scale: 5, units: 'ft' };
+    const { labels } = fake.openFloor('turn-origin-distance', 'base', settings);
+    const go = (cell: number, pause: number) => {
+      vi.advanceTimersByTime(pause);
+      fake.api.tokens.move('scene', 'token-ogre', { x: 25 + cell * 50, y: 25 });
+      return labels[0]!.visible ? labels[0]!.text : null;
+    };
+    fake.setEncounter(encounter(0));
+    expect([go(4, 0), go(6, 9000), go(4, 9000), go(0, 9000)]).toEqual(
+      ['20 фт', '30 фт', '40 фт', '60 фт'],
+    );
+    // Промахнулся и отменил два раза подряд.
+    expect([go(2, 9000), go(3, 9000), go(2, 1000), go(0, 1000)]).toEqual(
+      ['70 фт', '75 фт', '70 фт', '60 фт'],
+    );
+    fake.setEncounter(encounter(1));
+    fake.setEncounter(encounter(0, { round: 2 }));
+    expect([go(5, 9000), go(0, 1000)]).toEqual(['25 фт', null]);
+    vi.useRealTimers();
+  });
+
   it('игроку не выдаёт, где стояло чудовище', () => {
     const { setEncounter, walk, isShown } = setup(false);
     setEncounter(encounter(0));
@@ -291,7 +329,7 @@ describe('откуда начал ход', () => {
   });
 });
 
-describe('цвет пройденного пути', () => {
+describe('клетки и подпись пути', () => {
   const grid = { shape: 'square', cellSize: 50, scale: 5, units: 'ft' };
   const mover = (movement: object) => ({ system: { movement } });
   const line = (...cells: number[]) => cells.map((cell) => ({ x: cell * 50, y: 0 }));
@@ -313,14 +351,37 @@ describe('цвет пройденного пути', () => {
     expect(readSpeed(entity, settings)).toBeNull();
   });
 
-  it('меняется посреди перехода и копится за весь ход', () => {
-    const [first, second] = colorPath(line(0, 4, 14), 6, 50);
-    expect(first).toEqual([{ from: { x: 0, y: 0 }, to: { x: 200, y: 0 }, color: WITHIN_SPEED }]);
-    expect(second!.map(({ to, color }) => [to.x, color])).toEqual([
-      [300, WITHIN_SPEED],
-      [600, WITH_DASH],
-      [700, TOO_FAR],
-    ]);
+  const trace = (places: Array<{ x: number; y: number }>, size = 50, speed: number | null = 6) =>
+    tracePath(places.map((it) => ({ ...it, floorId: 'base' })), size, speed, grid, 'base');
+
+  it('цвет клеток меняется посреди перехода и копится за весь ход', () => {
+    const cells = trace(line(0, 4, 14));
+    expect(cells.map(({ x }) => x / 50)).toEqual([...Array(15).keys()]);
+    const colors = [WITHIN_SPEED, WITH_DASH, TOO_FAR].map(
+      (color) => cells.filter((it) => it.color === color).length,
+    );
+    expect(colors).toEqual([7, 6, 2]);
+  });
+
+  it('клетка на обратном пути одна и с последним цветом', () => {
+    const cells = trace(line(0, 4, 0));
+    expect(cells).toHaveLength(5);
+    expect(cells.find(({ x }) => x === 0)!.color).toBe(WITH_DASH);
+  });
+
+  it('большой токен занимает все свои клетки, без скорости цвета нет', () => {
+    const cells = trace(line(0, 1), 100, null);
+    expect(cells.map(({ x, y }) => `${x / 50}:${y / 50}`).sort()).toEqual(
+      ['0:0', '0:1', '1:0', '1:1', '2:0', '2:1'],
+    );
+    expect(cells.every(({ color }) => color === null)).toBe(true);
+  });
+
+  it('берёт только нужный этаж, сдвиг сетки учитывает', () => {
+    const at = (x: number, floorId: string) => ({ x, y: 10, floorId });
+    const places = [at(10, 'base'), at(60, 'base'), at(60, 'attic'), at(110, 'attic')];
+    const cells = tracePath(places, 50, null, { ...grid, offsetX: 10, offsetY: 10 }, 'attic');
+    expect(cells.map(({ x, y }) => [x, y])).toEqual([[60, 10], [110, 10]]);
   });
 
   it.each([
@@ -339,8 +400,9 @@ describe('цвет пройденного пути', () => {
   });
 
   it('ровно на скорости ещё зелёный, диагональ — одна клетка', () => {
-    const [leg] = colorPath([{ x: 0, y: 0 }, { x: 300, y: 300 }], 6, 50);
-    expect(leg!.map(({ color }) => color)).toEqual([WITHIN_SPEED]);
+    const cells = trace([{ x: 0, y: 0 }, { x: 300, y: 300 }]);
+    expect(cells).toHaveLength(7);
+    expect(new Set(cells.map(({ color }) => color))).toEqual(new Set([WITHIN_SPEED]));
   });
 });
 

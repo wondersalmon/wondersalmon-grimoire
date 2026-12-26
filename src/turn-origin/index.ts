@@ -8,7 +8,7 @@ import type {
   Point,
   TokenDecorationContext,
 } from '../shared/vttg';
-import { colorPath, describePath, readSpeed } from './path';
+import { describePath, readSpeed, tracePath } from './path';
 
 const ID = 'turn-origin';
 const LABEL_ID = 'turn-origin-distance';
@@ -18,28 +18,34 @@ const LABEL = { size: 0.32, gap: 8 };
 
 interface Stop extends Point {
   floorId: string;
+  /** Когда токен сюда пришёл. */
+  time: number;
 }
 
 /** Дальше линия всё равно нечитаема. */
 const MAX_STOPS = 100;
 /** Смена этажа за столько миллисекунд после остановки — часть того же перемещения. */
 const SAME_MOVE = 500;
+/**
+ * Вернули на прежнее место так быстро — это поправка или Ctrl+Z, а не ходьба. Отличить
+ * их иначе нельзя: VTTG сообщает о них как об обычном перемещении.
+ */
+const CORRECTION = 5000;
 
-interface Origin {
+const isSamePlace = (a: Stop, b: Stop) => a.x === b.x && a.y === b.y && a.floorId === b.floorId;
+
+interface Origin extends Stop {
   sceneId: string;
   tokenId: string;
-  floorId: string;
-  x: number;
-  y: number;
   size: number;
   /** Остановки за ход: левый верхний угол и этаж. */
   stops: Stop[];
 }
 
 /**
- * Контур на месте, где токен начал ход, линия через его остановки и пройденное
- * расстояние над ним самим. Видны, пока он стоит не там. VTTG сообщает только начало и конец перемещения, поэтому обход угла
- * одним перетаскиванием выглядит прямой.
+ * Контур на месте, где токен начал ход, пройденные клетки и расстояние над ним самим.
+ * VTTG показывает клетки, только пока фишку тащат, и только тому, кто её тащит. VTTG сообщает только начало и конец перемещения, поэтому
+ * обход угла одним перетаскиванием выглядит прямой.
  */
 export const turnOrigin: Feature = {
   key: ID,
@@ -49,7 +55,6 @@ export const turnOrigin: Feature = {
       const layers = new Map<CanvasLayerContext, PixiGraphics>();
       const labels = new Map<CanvasLayerContext, PixiText>();
       let origin: Origin | null = null;
-      let stoppedAt = 0;
 
       function findToken(tokenId: string) {
         return api.scene.getCurrentScene()?.tokens.find(({ id }) => id === tokenId);
@@ -73,22 +78,29 @@ export const turnOrigin: Feature = {
         if (!scene || !token || !size || !mayShow(actorId)) return;
 
         const { id: tokenId, x, y, floorId = 'base' } = token;
-        origin = { sceneId: scene.id, tokenId, floorId, x, y, size, stops: [] };
+        origin = { sceneId: scene.id, tokenId, floorId, x, y, size, time: Date.now(), stops: [] };
+      }
+
+      /** Дошёл обратно — путь складывается, а поправку и подъём на месте убираем. */
+      function dropCorrection({ stops, ...start }: Origin): void {
+        const [before, last, now] = [start, ...stops].slice(-3);
+        if (!before || !last || !now || !isSamePlace(before, now)) return;
+        const isOnSpot = last.x === now.x && last.y === now.y;
+        if (!isOnSpot && now.time - last.time > CORRECTION) return;
+        stops.length -= 2;
+        // Следующий Ctrl+Z подряд — тоже поправка.
+        const left = stops.at(-1);
+        if (left) left.time = now.time;
       }
 
       function addStop(sceneId: string, tokenId: string, { x, y }: Point): void {
         if (origin?.sceneId !== sceneId || origin.tokenId !== tokenId) return;
         const { stops } = origin;
         const floorId = findToken(tokenId)?.floorId ?? 'base';
-        const isAt = (place: Stop | undefined) =>
-          place?.x === x && place.y === y && place.floorId === floorId;
-
-        if (isAt(origin)) stops.length = 0;
-        else if (isAt(stops.at(-1))) return;
-        // Шаг назад или Ctrl+Z: линия укорачивается, а не идёт туда и обратно.
-        else if (isAt(stops.at(-2))) stops.pop();
-        else if (stops.length < MAX_STOPS) stops.push({ x, y, floorId });
-        stoppedAt = Date.now();
+        const stop = { x, y, floorId, time: Date.now() };
+        if (stops.length >= MAX_STOPS || isSamePlace(stops.at(-1) ?? origin, stop)) return;
+        stops.push(stop);
+        dropCorrection(origin);
       }
 
       /**
@@ -101,43 +113,42 @@ export const turnOrigin: Feature = {
         const last = stops.at(-1);
         const { x, y, floorId: from } = last ?? origin;
         if (from === floorId) return;
-        if (last && Date.now() - stoppedAt < SAME_MOVE) last.floorId = floorId;
-        else if (stops.length < MAX_STOPS) stops.push({ x, y, floorId });
-
-        // Вернулся туда, откуда пришёл: как и в `addStop`, линия укорачивается.
-        const isHere = (place: Stop | undefined) =>
-          place?.x === x && place.y === y && place.floorId === floorId;
-        if (isHere(origin)) stops.length = 0;
-        else if (isHere(stops.at(-3))) stops.length -= 2;
+        if (last && Date.now() - last.time < SAME_MOVE) last.floorId = floorId;
+        else if (stops.length < MAX_STOPS) stops.push({ x, y, floorId, time: Date.now() });
+        dropCorrection(origin);
       }
 
       /**
-       * Линия по остановкам. Участки на других этажах не рисуем, но в длину они входят.
-       * Скорость известна не всегда: игроку чужих данных VTTG может не дать.
+       * Пройденные клетки, а без квадратной сетки — линия по остановкам. Участки на других
+       * этажах не рисуем, но в длину они входят. Скорость известна не всегда: игроку чужих
+       * данных VTTG может не дать.
        */
       function drawPath(
         outline: PixiGraphics,
         { size, stops, tokenId, ...start }: Origin,
         grid: GridSettings | undefined,
+        floorId: string,
       ): void {
-        const speed = readSpeed(tokens.get(tokenId)?.getEntity(), grid);
-        const cellSize = grid?.cellSize ?? 0;
-        const middle = size / 2;
         const places: Stop[] = [start, ...stops];
-        const isHere = ({ floorId }: Stop) => floorId === start.floorId;
-        const legs = speed && cellSize ? colorPath(places, speed, cellSize) : null;
-
+        if (grid?.shape === 'square' && grid.cellSize) {
+          const { cellSize } = grid;
+          const speed = readSpeed(tokens.get(tokenId)?.getEntity(), grid);
+          for (const { x, y, color } of tracePath(places, size, speed, grid, floorId)) {
+            const corners = [x, y, x + cellSize, y, x + cellSize, y + cellSize, x, y + cellSize];
+            outline
+              .poly(corners)
+              .fill({ color: color ?? COLOR, alpha: 0.13 })
+              .stroke({ color: color ?? COLOR, width: 1, alpha: 0.35 });
+          }
+          return;
+        }
+        const middle = size / 2;
         places.slice(1).forEach((to, index) => {
           const from = places[index]!;
-          if (!isHere(from) || !isHere(to)) return;
-          const parts = legs?.[index] ?? [{ from, to, color: COLOR }];
-          for (const part of parts) {
-            const ends = [part.from, part.to].flatMap(({ x, y }) => [x + middle, y + middle]);
-            outline.poly(ends, false).stroke({ color: part.color, width: 3, alpha: 0.7 });
-          }
-          outline
-            .circle(to.x + middle, to.y + middle, 5)
-            .fill({ color: parts.at(-1)!.color, alpha: 0.9 });
+          if (from.floorId !== floorId || to.floorId !== floorId) return;
+          const ends = [from, to].flatMap(({ x, y }) => [x + middle, y + middle]);
+          outline.poly(ends, false).stroke({ color: COLOR, width: 3, alpha: 0.7 });
+          outline.circle(to.x + middle, to.y + middle, 5).fill({ color: COLOR, alpha: 0.9 });
         });
       }
 
@@ -147,21 +158,24 @@ export const turnOrigin: Feature = {
         const token = findToken(origin.tokenId);
         const { x, y, floorId } = origin;
         if (!token || (token.hidden && !api.scene.isGM())) return null;
-        const isBack = token.x === x && token.y === y && (token.floorId ?? 'base') === floorId;
+        const isBack =
+          origin.stops.length === 0 && token.x === x && token.y === y && (token.floorId ?? 'base') === floorId;
         return isBack ? null : origin;
       }
 
       function draw({ scene, grid, getViewedFloor }: CanvasLayerContext, outline: PixiGraphics): void {
         outline.clear();
         const moved = findMoved(scene.id);
-        if (moved?.floorId !== getViewedFloor().id) return;
+        if (!moved) return;
+        const { id: viewedId } = getViewedFloor();
+        drawPath(outline, moved, grid.settings, viewedId);
+        if (moved.floorId !== viewedId) return;
 
         const { x, y, size } = moved;
         outline
           .roundRect(x + 3, y + 3, size - 6, size - 6, size / 6)
           .fill({ color: COLOR, alpha: 0.12 })
           .stroke({ color: COLOR, width: 3, alpha: 0.8 });
-        drawPath(outline, moved, grid.settings);
       }
 
       /** Подпись стоит там, куда токен пришёл: этаж может быть не тот, где контур. */
@@ -256,7 +270,11 @@ export const turnOrigin: Feature = {
           redraw();
         }),
         api.hooks.on('combat:ended', forget),
-        api.hooks.on('token:moved', (sceneId, tokenId, position) => {
+        api.hooks.on('token:moved', (sceneId, tokenId, position, previous) => {
+          // Вошли в мир посреди хода: его начала мы не видели, считаем с этого места.
+          const turn = origin ? null : api.combat.getCurrentTurn();
+          if (turn) remember(turn.actorId);
+          if (turn && origin?.tokenId === tokenId) Object.assign(origin, { x: previous.x, y: previous.y });
           addStop(sceneId, tokenId, position);
           redraw();
         }),

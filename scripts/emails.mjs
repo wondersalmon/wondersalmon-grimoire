@@ -1,16 +1,15 @@
 // Не даёт настоящей почте попасть в репозиторий.
-//   node scripts/emails.mjs identity   от чьего имени будет следующий коммит
-//   node scripts/emails.mjs            все коммиты и метки, все файлы в git
+//   node scripts/emails.mjs commit   следующий коммит: от чьего имени и что в нём
+//   node scripts/emails.mjs          все коммиты с их содержимым и все метки
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
-/** Адреса, за которыми нет ящика человека. */
+/** Адреса, за которыми нет ящика человека. Адресом support подписывается Dependabot. */
 const isMasked = (email) =>
-  /@users\.noreply\.github\.com$|^noreply@(github|anthropic)\.com$|@example\.(com|org)$|^git@/i.test(email);
+  /@users\.noreply\.github\.com$|^noreply@(github|anthropic)\.com$|^support@github\.com$|@example\.(com|org)$|^git@/i.test(email);
 
 export const findEmails = (text) =>
   (text.match(/[\w.+-]+@[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z]{2,}\b/gi) ?? []).filter((it) => !isMasked(it));
@@ -25,37 +24,43 @@ function checkIdentity() {
 }
 
 function checkHistory() {
-  const commits = git('log', '--all', '--format=%H%x1f%ae%x1f%ce%x1f%B%x1e').split('\x1e');
-  const tags = git('for-each-ref', 'refs/tags', '--format=%(refname:short)%1f%(taggeremail)%1f%(contents)%1e').split('\x1e');
+  const commits = git('log', '--all', '--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e').split('\x1e');
+  const tags = git('for-each-ref', 'refs/tags', '--format=%(refname:short)%1f%(taggername)%1f%(taggeremail)%1f%(contents)%1e').split('\x1e');
   return [...commits, ...tags].flatMap((record) => {
     const [name, ...fields] = record.trim().split('\x1f');
     return findEmails(fields.join('\n')).map((email) => `${name.slice(0, 12)}: ${hide(email)}`);
   });
 }
 
-function checkFiles() {
-  return git('ls-files', '-z')
-    .split('\0')
-    // В package-lock.json бывают адреса авторов чужих пакетов.
-    .filter((path) => path && path !== 'package-lock.json')
-    .flatMap((path) => {
-      let text;
-      try {
-        text = readFileSync(path, 'utf8');
-      } catch {
-        return []; // Удалён, но ещё не закоммичен.
-      }
-      return findEmails(text).map((email) => `${path}: ${hide(email)}`);
-    });
+/** В package-lock.json бывают адреса авторов чужих пакетов. */
+const PATCH = ['-p', '--unified=0', '--no-color', '--no-ext-diff', '--no-textconv'];
+const FILES = ['--', '.', ':(exclude)package-lock.json'];
+
+/** Почта в добавленных строках, вместе с путями файлов. */
+const findInPatch = (patch, name) =>
+  findEmails(patch.split('\n').filter((line) => line.startsWith('+')).join('\n')).map(
+    (email) => `${name}: ${hide(email)}`,
+  );
+
+/** Содержимое всей истории: удалённое следующим коммитом тоже видно на GitHub. */
+function checkContents() {
+  return git('log', '--all', '--diff-merges=first-parent', '--format=%x1e%H', ...PATCH, ...FILES)
+    .split('\x1e')
+    .flatMap((record) => findInPatch(record, record.slice(0, 12)));
+}
+
+function checkStaged() {
+  return findInPatch(git('diff', '--cached', ...PATCH, ...FILES), 'в коммит');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   process.chdir(git('rev-parse', '--show-toplevel').trim());
-  const isIdentity = process.argv[2] === 'identity';
-  const found = [...new Set(isIdentity ? checkIdentity() : [...checkHistory(), ...checkFiles()])];
+  const isCommit = process.argv[2] === 'commit';
+  const found = [...new Set(isCommit ? [...checkIdentity(), ...checkStaged()] : [...checkHistory(), ...checkContents(), ...checkStaged()])];
   if (found.length > 0) {
     console.error(`Настоящая почта вместо скрытой:\n${found.join('\n')}`);
+    console.error('Удалить адрес новым коммитом мало: он останется в истории.');
     console.error('Скрытый адрес: https://github.com/settings/emails, затем git config user.email <адрес>');
     process.exitCode = 1;
-  } else if (!isIdentity) console.log('Почты в коммитах, метках и файлах нет');
+  } else if (!isCommit) console.log('Почты в коммитах, их содержимом и метках нет');
 }

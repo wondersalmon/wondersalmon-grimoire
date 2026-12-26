@@ -52,7 +52,7 @@ describe('поиск почты', () => {
   });
 
   it('пропускает скрытые адреса и версии пакетов', () => {
-    const text = '1+a@users.noreply.github.com noreply@anthropic.com git@github.com vue@3.5.48 actions/checkout@3d3c42e';
+    const text = '1+a@users.noreply.github.com noreply@anthropic.com support@github.com git@github.com vue@3.5.48 actions/checkout@3d3c42e';
     expect(findEmails(text)).toEqual([]);
   });
 });

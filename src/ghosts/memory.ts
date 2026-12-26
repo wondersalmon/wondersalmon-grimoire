@@ -6,6 +6,8 @@ const REST_SAMPLES = 4;
 const LOST_SAMPLES = 3;
 /** Столько миллисекунд после пропажи ждём от мастера, где враг скрылся. */
 const EXIT_WAIT = 1500;
+/** Через столько после сообщения мастера стоящий на виду враг уже никуда не скрывается. */
+const EXIT_LIFETIME = 2000;
 const LIFETIME_ROUNDS = 2;
 const LIFETIME_MS = 60_000;
 
@@ -35,6 +37,7 @@ interface Track {
   rested: Place | null;
   /** Где он скрылся с глаз: это место присылает мастер. */
   exit: Place | null;
+  exitTime: number;
   missed: number;
   /** Когда враг пропал. Есть только у призрака. */
   lostAt: Clock | null;
@@ -54,10 +57,18 @@ function isExpired(lostAt: Clock, now: Clock): boolean {
 export function createGhostMemory() {
   const tracks = new Map<string, Track>();
 
-  function see(tokenId: string, place: Place): void {
+  function see(tokenId: string, place: Place, time: number): void {
     const known = tracks.get(tokenId);
     if (!known || known.lostAt) {
-      tracks.set(tokenId, { current: place, still: 1, rested: null, exit: null, missed: 0, lostAt: null });
+      tracks.set(tokenId, {
+        current: place,
+        still: 1,
+        rested: null,
+        exit: null,
+        exitTime: 0,
+        missed: 0,
+        lostAt: null,
+      });
       return;
     }
     known.still = isSamePlace(known.current, place) ? known.still + 1 : 1;
@@ -66,7 +77,7 @@ export function createGhostMemory() {
     if (known.still < REST_SAMPLES) return;
     known.rested = place;
     // Дошёл и остановился на виду, значит, никуда не скрылся.
-    if (known.still === REST_SAMPLES) known.exit = null;
+    if (known.still === REST_SAMPLES || time - known.exitTime > EXIT_LIFETIME) known.exit = null;
   }
 
   function miss(tokenId: string, track: Track, now: Clock): void {
@@ -87,7 +98,7 @@ export function createGhostMemory() {
       isUnknown: (tokenId: string) => boolean,
       now: Clock,
     ): void {
-      visible.forEach((place, tokenId) => see(tokenId, place));
+      visible.forEach((place, tokenId) => see(tokenId, place, now.time));
       for (const [tokenId, track] of [...tracks]) {
         if (visible.has(tokenId)) continue;
         if (track.lostAt) {
@@ -107,6 +118,7 @@ export function createGhostMemory() {
       const track = tracks.get(tokenId);
       if (!track || (track.lostAt && time - track.lostAt.time > EXIT_WAIT)) return;
       track.exit = { ...track.current, x, y };
+      track.exitTime = time;
     },
     forget: (tokenId: string) => void tracks.delete(tokenId),
     /** Стирает призраков, а о тех, кто на виду, помнит дальше. */
