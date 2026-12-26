@@ -1,0 +1,199 @@
+import type { Feature } from '../shared/featureRunner';
+import { reportFailure } from '../shared/report';
+import { withCleanups } from '../shared/scope';
+import type { Point, SceneToken, TokenMenuContext, TokenTarget } from '../shared/vttg';
+import { trackSelection } from '../shared/selection';
+import { forgetLanding, getLanding, isTeleported, markTeleport } from '../teleports';
+import { createTokenMover } from '../tokenMover';
+
+const DATA_KEY = 'attached';
+
+const clamp = (value: number, max: number): number => Math.max(0, Math.min(value, max));
+
+/** К какому токену прикреплён и где стоит относительно него. */
+interface Link {
+  carrierId: string;
+  dx: number;
+  dy: number;
+}
+
+function readLink(value: unknown): Link | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { carrierId, dx, dy } = value as Record<string, unknown>;
+  if (typeof carrierId !== 'string' || !Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  return { carrierId, dx: dx as number, dy: dy as number };
+}
+
+/**
+ * Прикреплённые токены едут следом: всадник за конём, груз за повозкой. Переносит
+ * их клиент мастера, поэтому у него должна быть открыта та же сцена.
+ */
+export const attach: Feature = {
+  key: 'attach',
+  start: (api) =>
+    withCleanups((onStop) => {
+      if (!api.scene.isGM()) return;
+
+      const selection = trackSelection(api);
+      onStop(selection.stop);
+      const mover = createTokenMover(api, 'attach-size');
+      onStop(mover.stop);
+
+      const toTarget = (sceneId: string, id: string): TokenTarget => ({ kind: 'token', id, sceneId });
+      const getLink = (sceneId: string, tokenId: string) =>
+        readLink(api.moduleData.get(toTarget(sceneId, tokenId), DATA_KEY));
+      const getTokens = (sceneId: string): readonly SceneToken[] => {
+        const scene = api.scene.getCurrentScene();
+        return scene?.id === sceneId ? scene.tokens : [];
+      };
+
+      /** Едет ли `tokenId` за `carrierId`, сам или через другие токены. */
+      function follows(sceneId: string, tokenId: string, carrierId: string): boolean {
+        const seen = new Set<string>();
+        let current: string | undefined = tokenId;
+        while (current && !seen.has(current)) {
+          seen.add(current);
+          current = getLink(sceneId, current)?.carrierId;
+          if (current === carrierId) return true;
+        }
+        return false;
+      }
+
+      /** Кого из выделенных можно прикрепить к нажатому токену. */
+      const listRiders = ({ sceneId, tokenId }: TokenMenuContext): SceneToken[] =>
+        selection
+          .getTokens()
+          .filter(({ id }) => id !== tokenId && !follows(sceneId, tokenId, id));
+
+      async function saveLink(
+        sceneId: string,
+        rider: SceneToken,
+        carrier: SceneToken,
+      ): Promise<void> {
+        const dx = rider.x - carrier.x;
+        const dy = rider.y - carrier.y;
+        const link = getLink(sceneId, rider.id);
+        if (link?.carrierId === carrier.id && link.dx === dx && link.dy === dy) return;
+        const next: Link = { carrierId: carrier.id, dx, dy };
+        const isSaved = await api.moduleData.set(toTarget(sceneId, rider.id), DATA_KEY, next);
+        if (!isSaved) api.notifications.error('Не удалось прикрепить токен');
+      }
+
+      /** Место прикреплённого токена, не дальше края карты. */
+      function placeOf(rider: SceneToken, carrier: Point, { dx, dy }: Link): Point {
+        const { width = Infinity, height = Infinity } = api.scene.getCurrentScene() ?? {};
+        const size = mover.getSize(rider.id);
+        return {
+          x: clamp(carrier.x + dx, width - size),
+          y: clamp(carrier.y + dy, height - size),
+        };
+      }
+
+      /** Токен собрали с другими: теперь его место возле носителя здесь. */
+      function relink(sceneId: string, rider: SceneToken, carrier: SceneToken): void {
+        const land = (token: SceneToken): SceneToken => {
+          const { x, y } = getLanding(token.id) ?? token;
+          return { ...token, x, y };
+        };
+        saveLink(sceneId, land(rider), land(carrier)).catch((error: unknown) =>
+          reportFailure(api, 'Не удалось прикрепить токены', error),
+        );
+      }
+
+      /** Запоминает новое место прикреплённого токена, если его выбрал мастер, а носитель стоял. */
+      function settle(sceneId: string, riderId: string): void {
+        if (!getLanding(riderId)?.isPlaced) return;
+        const tokens = getTokens(sceneId);
+        const rider = tokens.find(({ id }) => id === riderId);
+        const link = getLink(sceneId, riderId);
+        const carrier = tokens.find(({ id }) => id === link?.carrierId);
+        if (rider && carrier) relink(sceneId, rider, carrier);
+      }
+
+      /** Ставит прикреплённых на их места возле токена, который сдвинулся. */
+      function pull(sceneId: string, carrierId: string): void {
+        const tokens = getTokens(sceneId);
+        const carrier = tokens.find(({ id }) => id === carrierId);
+        if (!carrier) return;
+
+        const { floorId = 'base' } = carrier;
+        const landing = isTeleported(carrier) ? getLanding(carrierId) : null;
+        for (const rider of tokens) {
+          const link = getLink(sceneId, rider.id);
+          if (link?.carrierId !== carrierId) continue;
+
+          // Перенесли вместе с носителем. Сама она может быть ещё в пути: VTTG сообщает
+          // о токенах по одному.
+          const riderLanding = getLanding(rider.id);
+          if (riderLanding?.isPlaced && riderLanding.operation === landing?.operation) {
+            relink(sceneId, rider, carrier);
+            continue;
+          }
+
+          const place = placeOf(rider, carrier, link);
+          const isOnFloor = (rider.floorId ?? 'base') === floorId;
+          // Уже на месте: её перетащили вместе или это сделал другой мастер.
+          if (isOnFloor && rider.x === place.x && rider.y === place.y) continue;
+          if (landing) markTeleport(rider.id, place, landing.operation, false);
+          try {
+            mover.move(sceneId, rider, place, {
+              animate: isOnFloor,
+              ...(isOnFloor ? {} : { floorId }),
+            });
+          } catch (error) {
+            console.error(`[${api.moduleId}] Прикреплённый токен не сдвинулся`, error);
+          }
+        }
+      }
+
+      // Если токен двигал другой участник, хук приходит раньше, чем меняются данные сцены.
+      const pullLater = (sceneId: string, tokenId: string) =>
+        queueMicrotask(() => {
+          const token = getTokens(sceneId).find(({ id }) => id === tokenId);
+          if (token && !isTeleported(token)) forgetLanding(tokenId);
+          settle(sceneId, tokenId);
+          pull(sceneId, tokenId);
+        });
+      const hookIds = [
+        api.hooks.on('token:moved', pullLater),
+        api.hooks.on('token:floor-changed', pullLater),
+      ];
+      onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+
+      api.contextMenu.register({
+        id: 'attach',
+        target: 'token',
+        group: 'Мастер',
+        label: 'Прикрепить сюда выделенных',
+        icon: 'tabler:link',
+        gmOnly: true,
+        isVisible: (context) => listRiders(context).length > 0,
+        async onSelect(context) {
+          const { sceneId, tokenId } = context;
+          const carrier = getTokens(sceneId).find(({ id }) => id === tokenId);
+          if (!carrier) return;
+          try {
+            for (const rider of listRiders(context)) await saveLink(sceneId, rider, carrier);
+          } catch (error) {
+            reportFailure(api, 'Не удалось прикрепить токены', error);
+          }
+        },
+      });
+      onStop(() => api.contextMenu.unregister('attach'));
+
+      api.contextMenu.register({
+        id: 'detach',
+        target: 'token',
+        group: 'Мастер',
+        label: 'Открепить',
+        icon: 'tabler:unlink',
+        gmOnly: true,
+        isVisible: ({ sceneId, tokenId }) => getLink(sceneId, tokenId) !== null,
+        async onSelect({ sceneId, tokenId }) {
+          const isDone = await api.moduleData.delete(toTarget(sceneId, tokenId), DATA_KEY);
+          if (!isDone) api.notifications.error('Не удалось открепить токен');
+        },
+      });
+      onStop(() => api.contextMenu.unregister('detach'));
+    }),
+};

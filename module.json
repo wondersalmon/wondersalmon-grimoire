@@ -1,0 +1,396 @@
+{
+  "id": "wondersalmon-grimoire",
+  "name": "Гримуар мастера",
+  "version": "0.1.0",
+  "description": "Помощь мастеру за столом: титры, голосования, языки, перерыв, подсказки и быстрые действия в бою. Каждая функция включается отдельно.",
+  "icon": "tabler:book-2",
+  "author": "wondersalmon",
+  "manifest": "https://raw.githubusercontent.com/wondersalmon/wondersalmon-grimoire/main/module.json",
+  "download": "https://github.com/wondersalmon/wondersalmon-grimoire/releases/download/v0.1.0/wondersalmon-grimoire.zip",
+  "language": "ru",
+  "compatibility": { "minimum": "1.0.137" },
+  "apiVersion": 2,
+  "permissions": ["canvas", "scene-write", "context-menu", "token-write", "combat-write", "journal-write", "keybindings", "notifications", "settings", "modals", "socket"],
+  "settings": [
+    {
+      "key": "table",
+      "label": "Раздел «Бытовая магия»",
+      "description": "Выключает сразу все функции для чата, токенов и перерыва. Их настройки сохраняются.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "title",
+      "label": "Титр",
+      "description": "«/титр Текст» в чате — крупная надпись у всех.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "title-font",
+      "label": "Титр: шрифт",
+      "description": "Оформление действует и на надписи перерыва.",
+      "type": "select",
+      "default": "serif",
+      "options": [
+        { "value": "serif", "label": "С засечками" },
+        { "value": "sans", "label": "Без засечек" },
+        { "value": "poster", "label": "Плакатный" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "title-size",
+      "label": "Титр: размер",
+      "type": "select",
+      "default": "normal",
+      "options": [
+        { "value": "normal", "label": "Обычный" },
+        { "value": "small", "label": "Мелкий" },
+        { "value": "large", "label": "Крупный" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "title-color",
+      "label": "Титр: цвет",
+      "type": "select",
+      "default": "white",
+      "options": [
+        { "value": "white", "label": "Белый" },
+        { "value": "coral", "label": "Коралловый" },
+        { "value": "red", "label": "Красный" },
+        { "value": "gold", "label": "Золотой" },
+        { "value": "green", "label": "Зелёный" },
+        { "value": "blue", "label": "Синий" },
+        { "value": "violet", "label": "Фиолетовый" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "title-background",
+      "label": "Титр: фон",
+      "type": "select",
+      "default": "spot",
+      "options": [
+        { "value": "spot", "label": "Тёмное пятно" },
+        { "value": "band", "label": "Полоса во всю ширину" },
+        { "value": "full", "label": "Затемнение экрана" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "title-time",
+      "label": "Титр: сколько показывать",
+      "description": "Закрепить титр надолго можно кнопкой на нём самом.",
+      "type": "select",
+      "default": "normal",
+      "options": [
+        { "value": "normal", "label": "7 секунд" },
+        { "value": "short", "label": "4 секунды" },
+        { "value": "long", "label": "10 секунд" },
+        { "value": "longest", "label": "15 секунд" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "poll",
+      "label": "Голосование",
+      "description": "«/голос Куда идём? @ *Налево *Направо» — кнопки у всех.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "tongues",
+      "label": "Языки",
+      "description": "Речь понимают только те, кто знает язык. Выбор языка — у поля чата.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "languages",
+      "label": "Языки: свой список",
+      "description": "Через запятую, если в игровой системе языков нет. Кто что знает: ПКМ по персонажу → «Языки».",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "chat-to-journal",
+      "label": "Заметки из чата",
+      "description": "Значок у сообщения сохраняет его в ваш журнал.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "gather",
+      "label": "Сбор группы",
+      "description": "ПКМ по карте: выделенные токены сходятся сюда.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "attach",
+      "label": "Прикрепление",
+      "description": "ПКМ по токену: выделенные едут следом за ним.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "random-pick",
+      "label": "Жребий",
+      "description": "ПКМ по выделенным токенам: выбирает один из них. Ответ видит только мастер.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "ready-check",
+      "label": "Перерыв",
+      "description": "Кнопка с чашкой: пауза и отметки, кто отошёл.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "combat",
+      "label": "Раздел «Боевая магия»",
+      "description": "Выключает сразу все функции для боя. Их настройки сохраняются.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "turn-ring",
+      "label": "Кольцо хода",
+      "description": "Яркое — у того, кто ходит, бледное — у следующего.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "turn-ring-shape",
+      "label": "Кольцо хода: вид",
+      "type": "select",
+      "default": "solid",
+      "options": [
+        { "value": "solid", "label": "Сплошное" },
+        { "value": "double", "label": "Двойное" },
+        { "value": "glow", "label": "Со свечением" },
+        { "value": "square", "label": "Квадратная рамка" },
+        { "value": "dashed", "label": "Пунктир" },
+        { "value": "runes", "label": "Руны" },
+        { "value": "spikes", "label": "Шипы" },
+        { "value": "flame", "label": "Пламя" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "turn-ring-color",
+      "label": "Кольцо хода: цвет",
+      "type": "select",
+      "default": "coral",
+      "options": [
+        { "value": "coral", "label": "Коралловый" },
+        { "value": "red", "label": "Красный" },
+        { "value": "gold", "label": "Золотой" },
+        { "value": "green", "label": "Зелёный" },
+        { "value": "blue", "label": "Синий" },
+        { "value": "violet", "label": "Фиолетовый" },
+        { "value": "white", "label": "Белый" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "turn-ring-width",
+      "label": "Кольцо хода: толщина",
+      "type": "select",
+      "default": "normal",
+      "options": [
+        { "value": "normal", "label": "Обычная" },
+        { "value": "thin", "label": "Тонкая" },
+        { "value": "thick", "label": "Толстая" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "turn-origin",
+      "label": "Начало хода",
+      "description": "Контур там, где токен начал ход. У чудовищ его видит только мастер.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "reminder",
+      "label": "Напоминание",
+      "description": "ПКМ по токену в бою: напомнит в начале его хода. Игрок ставит напоминания только себе.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "add-selected",
+      "label": "Сбор в бой",
+      "description": "Клавиша B или ПКМ по токену добавляет выделенных в бой.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "remove-defeated",
+      "label": "Уборка выбывших",
+      "description": "Кнопка с черепом убирает существ без здоровья.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "remove-defeated-from",
+      "label": "Уборка выбывших: что убирать",
+      "type": "select",
+      "default": "scene",
+      "options": [
+        { "value": "scene", "label": "Из боя и со сцены" },
+        { "value": "combat", "label": "Только из боя" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "boss-bar",
+      "label": "Босс-бар",
+      "description": "ПКМ по токену: крупная полоса здоровья вверху сцены.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "boss-bar-size",
+      "label": "Босс-бар: размер",
+      "type": "select",
+      "default": "normal",
+      "options": [
+        { "value": "normal", "label": "Обычный" },
+        { "value": "large", "label": "Крупный" },
+        { "value": "compact", "label": "Компактный" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "boss-bar-color",
+      "label": "Босс-бар: цвет полосы",
+      "type": "select",
+      "default": "token",
+      "options": [
+        { "value": "token", "label": "Как у токена" },
+        { "value": "coral", "label": "Коралловый" },
+        { "value": "red", "label": "Красный" },
+        { "value": "gold", "label": "Золотой" },
+        { "value": "green", "label": "Зелёный" },
+        { "value": "blue", "label": "Синий" },
+        { "value": "violet", "label": "Фиолетовый" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "boss-bar-fill",
+      "label": "Босс-бар: рисунок полосы",
+      "type": "select",
+      "default": "plain",
+      "options": [
+        { "value": "plain", "label": "Гладкая" },
+        { "value": "blood", "label": "Кровь" },
+        { "value": "scales", "label": "Чешуя" },
+        { "value": "stone", "label": "Камень" },
+        { "value": "flame", "label": "Пламя" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "boss-bar-frame",
+      "label": "Босс-бар: подложка",
+      "type": "select",
+      "default": "panel",
+      "options": [
+        { "value": "panel", "label": "Панель" },
+        { "value": "bare", "label": "Без подложки" },
+        { "value": "metal", "label": "Металл" },
+        { "value": "wood", "label": "Дерево" }
+      ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "blood",
+      "label": "Пятна крови",
+      "description": "Удар, после которого осталось меньше половины здоровья, оставляет пятно. Стереть — кнопка с каплей.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "ghosts",
+      "label": "Призраки врагов",
+      "description": "Призрак там, где игрок в последний раз видел врага. На сцене нужно зрение игроков.",
+      "type": "boolean",
+      "default": false,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "listeners",
+      "label": "Служебная: кто понимает языки",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "my-reminders",
+      "label": "Служебная: мои напоминания",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "user"
+    }
+  ],
+  "client": { "entry": "client.js", "styles": ["styles.css"] }
+}

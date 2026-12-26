@@ -1,0 +1,22 @@
+/* Выше панели чата, щелчки проходят в поле. */
+.qol-chat-ghost,
+.qol-chat-line {
+  position: fixed;
+  z-index: 3300;
+  pointer-events: none;
+}
+
+.qol-chat-ghost {
+  overflow: hidden;
+  color: var(--ui-text-dimmed, #71717a);
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.qol-chat-line {
+  max-width: min(320px, calc(100vw - 16px));
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ui-text, #e5e7eb);
+  white-space: pre-line;
+}

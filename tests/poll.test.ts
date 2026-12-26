@@ -1,0 +1,232 @@
+// @vitest-environment happy-dom
+import { mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { poll } from '../src/poll';
+import { RESULT_DURATION, STALE_AFTER } from '../src/poll/pollRoom';
+import { parseQuestion } from '../src/poll/question';
+import type { ChatMessage } from '../src/shared/vttg';
+import { createApi, USER_ID } from './fakeApi';
+
+describe('разбор вопроса', () => {
+  it.each([
+    ['Куда идём? @ *Налево *Направо', 'Куда идём?', ['Налево', 'Направо']],
+    ['Куда идём?@*Налево  *Направо', 'Куда идём?', ['Налево', 'Направо']],
+    ['У моста: кого видит дозор? @ * Тролль\n* Великан', 'У моста: кого видит дозор?', ['Тролль', 'Великан']],
+    ['Сколько? @ *5*5 *a@b', 'Сколько?', ['5*5', 'a@b']],
+    ['Крит на 19/20: берём', 'Крит на 19/20: берём', ['Да', 'Нет']],
+    ['Отдыхаем?', 'Отдыхаем?', ['Да', 'Нет']],
+  ])('%s', (input, text, options) => {
+    expect(parseQuestion(input)).toEqual({ text, options });
+  });
+
+  it.each([
+    '',
+    '?',
+    '@ *Налево *Направо',
+    'Куда? @',
+    'Куда? @ *Налево',
+    'Куда? @ Налево Направо',
+    'Куда? @ Налево *Направо *Прямо',
+    'Куда? @ *Да *да',
+    `Куда? @ *${'а'.repeat(61)} *б`,
+    `Куда? @${' *я'.repeat(9)}`,
+    'а'.repeat(201),
+  ])('отклоняет «%s»', (input) => expect(parseQuestion(input)).toBeTypeOf('string'));
+});
+
+describe('голосование', () => {
+  let stop = () => {};
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    stop();
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  /** Вопрос другого мастера в том виде, в каком его получает участник. */
+  const foreign = (id = 'poll-1', more: Partial<ChatMessage> = {}): ChatMessage => ({
+    id,
+    type: 'text',
+    content: '',
+    authorId: 'gm',
+    timestamp: Date.now(),
+    moduleData: { 'wondersalmon-grimoire': { poll: { text: 'Куда?', options: ['Налево', 'Направо'] } } },
+    ...more,
+  });
+
+  function setup({ isGM = false, history = [] as ChatMessage[] } = {}) {
+    const fake = createApi({}, { isGM });
+    fake.messages.push(...history);
+    stop = poll.start(fake.api);
+    const view = mount(fake.slots.get('scene:overlay')!);
+    const panel = () => document.querySelector('.qol-poll');
+    const press = async (text: string) => {
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>('.qol-poll button')];
+      buttons.find((it) => it.textContent?.trim() === text)!.click();
+      await nextTick();
+    };
+    const publish = async (message: ChatMessage) => {
+      const index = fake.messages.findIndex(({ id }) => id === message.id);
+      if (index < 0) fake.messages.push(message);
+      else fake.messages[index] = message;
+      fake.emit(index < 0 ? 'chat:message' : 'chat:message-updated', message);
+      await nextTick();
+    };
+    const ask = async (text: string) => {
+      const error = fake.commands.get('голос')!.run({ argumentsText: text });
+      await nextTick();
+      return error;
+    };
+    const vote = async (userId: string, option: unknown, pollId = 'message-1') => {
+      fake.receive('poll:vote', { pollId, userId, name: userId, option });
+      await nextTick();
+    };
+    return { ...fake, view, panel, press, publish, ask, vote };
+  }
+
+  it('мастер спрашивает, считает голоса и подводит итог', async () => {
+    const { ask, vote, panel, press, messages } = setup({ isGM: true });
+    expect(await ask('Куда? @ *Налево *Направо')).toBeUndefined();
+    await vote('Аня', 0);
+    await vote('Боря', 0);
+    await vote('Боря', 1);
+    await vote('Вера', 1);
+    expect(panel()!.textContent).toContain('Аня');
+    expect(panel()!.textContent).toContain('Голосов: 3');
+    await press('Закончить');
+    expect(messages[0]!.followUps).toEqual([{ kind: 'wondersalmon-grimoire:poll-result', payload: '[1,2]' }]);
+    expect(panel()!.querySelector('.qol-poll__option--best')!.textContent).toContain('Направо');
+    vi.advanceTimersByTime(RESULT_DURATION);
+    await nextTick();
+    expect(panel()).toBeNull();
+  });
+
+  it('второе голосование ждёт конца первого', async () => {
+    const { ask, press } = setup({ isGM: true });
+    await ask('Куда? @ *Налево *Направо');
+    expect(await ask('Ещё? Да / Нет')).toBe('Сначала закончите прошлое голосование');
+    await press('Закончить');
+    expect(await ask('Ещё? Да / Нет')).toBeUndefined();
+  });
+
+  it('не засчитывает негодные голоса', async () => {
+    const { ask, vote, receive, panel } = setup({ isGM: true });
+    await ask('Куда? @ *Налево *Направо');
+    for (const option of [2, -1, 0.5, '0', null]) await vote('Аня', option);
+    await vote('Аня', 0, 'другое');
+    receive('poll:vote', null);
+    expect(panel()!.textContent).toContain('Голосов: 0');
+  });
+
+  it('участник голосует, меняет голос и присылает его снова по просьбе', async () => {
+    const { publish, press, calls, receive } = setup();
+    await publish(foreign());
+    await press('Налево');
+    await press('Направо');
+    receive('poll:ask', { pollId: 'poll-1' });
+    receive('poll:ask', { pollId: 'другое' });
+    const sent = calls.filter(([, eventName]) => eventName === 'poll:vote');
+    expect(sent.map(([, , payload]) => (payload as { option: number }).option)).toEqual([0, 1, 1]);
+    expect(sent[0]![2]).toMatchObject({ pollId: 'poll-1', userId: USER_ID });
+    expect(sent[0]![3]).toEqual({ to: ['gm'] });
+  });
+
+  it('вошедший позже видит идущее голосование и свой прежний голос', async () => {
+    const first = setup({ history: [foreign()] });
+    await first.press('Направо');
+    stop();
+    first.view.unmount();
+    const { panel, calls } = setup({ history: [foreign()] });
+    expect(panel()!.querySelector('[aria-pressed="true"]')!.textContent).toContain('Направо');
+    // Мастер мог перезагрузиться раньше и спросить до нас.
+    expect(calls.map(([, eventName]) => eventName)).toEqual(['poll:vote']);
+  });
+
+  it('оконченное показывает только тем, у кого оно было на экране', async () => {
+    const followUps = [{ kind: 'wondersalmon-grimoire:poll-result', payload: '[2,0]' }];
+    const { panel, publish } = setup({ history: [foreign('старое', { followUps })] });
+    expect(panel()).toBeNull();
+    await publish(foreign());
+    await publish(foreign('poll-1', { followUps }));
+    expect(panel()!.querySelector('.qol-poll__option--best')!.textContent).toContain('Налево');
+  });
+
+  it('мастер после перезагрузки просит голоса заново', () => {
+    const { calls } = setup({ isGM: true, history: [foreign('message-1', { authorId: USER_ID })] });
+    expect(calls).toContainEqual(['socket.emit', 'poll:ask', { pollId: 'message-1' }]);
+  });
+
+  it('чужое голосование не мешает мастеру начать своё', async () => {
+    const { ask, panel } = setup({ isGM: true, history: [foreign()] });
+    expect(await ask('Ещё? Да / Нет')).toBeUndefined();
+    expect(panel()!.textContent).toContain('Ещё?');
+  });
+
+  it('итог не уступает экран старому голосованию, а новому уступает', async () => {
+    const followUps = [{ kind: 'wondersalmon-grimoire:poll-result', payload: '[2,0]' }];
+    const named = (id: string, text: string, more = {}) =>
+      foreign(id, { moduleData: { 'wondersalmon-grimoire': { poll: { text, options: ['а', 'б'] } } }, ...more });
+    const { panel, publish } = setup({ history: [named('1', 'Старое')] });
+    await publish(named('2', 'Второе'));
+    await publish(named('2', 'Второе', { followUps }));
+    expect(panel()!.textContent).toContain('Второе');
+    vi.advanceTimersByTime(RESULT_DURATION);
+    await nextTick();
+    expect(panel()!.textContent).toContain('Старое');
+    await publish(named('1', 'Старое', { followUps }));
+    await publish(named('3', 'Третье'));
+    expect(panel()!.textContent).toContain('Третье');
+  });
+
+  it('второй щелчок по «Закончить» итог не повторяет', async () => {
+    const { ask, press, api } = setup({ isGM: true });
+    await ask('Куда? @ *Налево *Направо');
+    // Сервер отвечает не сразу.
+    const append = vi.fn(() => true);
+    api.chat.appendToMessage = append;
+    await press('Закончить');
+    await press('Закончить');
+    expect(append).toHaveBeenCalledTimes(1);
+  });
+
+  it('брошенное чужое голосование со временем не показывает', () => {
+    const history = [foreign('poll-1', { timestamp: Date.now() - STALE_AFTER - 1 })];
+    expect(setup({ history }).panel()).toBeNull();
+  });
+
+  it('скрытое остаётся скрытым после перезагрузки', async () => {
+    const { panel, publish } = setup();
+    await publish(foreign());
+    document.querySelector<HTMLButtonElement>('.qol-poll [title="Скрыть"]')!.click();
+    await nextTick();
+    expect(panel()).toBeNull();
+    stop();
+    expect(setup({ history: [foreign()] }).panel()).toBeNull();
+  });
+
+  it('скрытое не возвращается, удалённое пропадает', async () => {
+    const { panel, publish, messages, emit } = setup();
+    await publish(foreign());
+    document.querySelector<HTMLButtonElement>('.qol-poll [title="Скрыть"]')!.click();
+    await publish({ id: 'text', type: 'text', content: 'Привет' });
+    expect(panel()).toBeNull();
+    await publish(foreign('poll-2'));
+    expect(panel()).not.toBeNull();
+    messages.pop();
+    emit('chat:message-deleted', 'poll-2');
+    await nextTick();
+    expect(panel()).toBeNull();
+  });
+
+  it('команда есть только у мастера, выключение всё снимает', () => {
+    const { commands, hooks, slots } = setup();
+    expect(commands.size).toBe(0);
+    stop();
+    expect([hooks.size, slots.size]).toEqual([0, 0]);
+  });
+});

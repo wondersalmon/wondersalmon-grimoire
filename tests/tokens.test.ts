@@ -1,0 +1,272 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { attach } from '../src/attach';
+import { gather } from '../src/gather';
+import { findPlaces } from '../src/gather/places';
+import { REDRAW_DELAY } from '../src/tokenMover';
+import type { Feature } from '../src/shared/featureRunner';
+import { createApi } from './fakeApi';
+
+const stops: Array<() => void> = [];
+afterEach(() => stops.splice(0).forEach((stop) => stop()));
+
+function setup(features: Feature[], isGM = true, hasLag = false) {
+  const fake = createApi({}, { isGM, hasLag });
+  for (const feature of features) stops.push(feature.start(fake.api));
+  const add = (id: string, x: number, y = 0, more = {}) =>
+    fake.addToken({ sceneId: 'scene', tokenId: id }, { x, y, ...more });
+  const select = (...ids: string[]) => fake.emit('token:selected', 'scene', ids);
+  const where = (id: string) => {
+    const { x, y } = fake.api.scene.getCurrentScene()!.tokens.find((it) => it.id === id)!;
+    return [x, y];
+  };
+  /** Токен передвинул другой участник: хук приходит раньше, чем меняются данные сцены. */
+  const walk = async (id: string, x: number, y = 0, more = {}) => {
+    const [fromX, fromY] = where(id) as [number, number];
+    fake.emit('token:moved', 'scene', id, { x, y }, { x: fromX, y: fromY });
+    fake.moveToken(id, { x, y, ...more });
+    await Promise.resolve();
+  };
+  const context = (tokenId: string) => ({ sceneId: 'scene', tokenId });
+  return { ...fake, add, select, where, walk, context };
+}
+
+describe('места для группы', () => {
+  const toCellCenter = ({ x, y }: { x: number; y: number }) => ({
+    x: Math.floor(x / 50) * 50 + 25,
+    y: Math.floor(y / 50) * 50 + 25,
+  });
+  const options = {
+    point: { x: 510, y: 510 },
+    taken: [],
+    cellSize: 50,
+    bounds: { width: 1000, height: 1000 },
+    toCellCenter,
+  };
+
+  it('ставит рядом с точкой и не друг на друга', () => {
+    const places = findPlaces({ ...options, sizes: [50, 50, 100, 50, 50] });
+    expect(places[0]).toMatchObject({ x: 500, y: 500 });
+    const covered = places.flatMap((place) => {
+      const { x, y, size } = place!;
+      return size === 50
+        ? [`${x}/${y}`]
+        : [x, x + 50].flatMap((left) => [y, y + 50].map((top) => `${left}/${top}`));
+    });
+    expect(new Set(covered).size).toBe(8);
+  });
+
+  it('обходит занятые клетки', () => {
+    const taken = [{ x: 500, y: 500, size: 50 }];
+    const [place] = findPlaces({ ...options, sizes: [50], taken });
+    expect(place).not.toMatchObject({ x: 500, y: 500 });
+  });
+
+  it('не выходит за край карты и честно говорит, что места нет', () => {
+    const places = findPlaces({
+      ...options,
+      point: { x: 10, y: 10 },
+      sizes: [50, 50, 50, 50, 50],
+      bounds: { width: 100, height: 100 },
+    });
+    expect(places.filter(Boolean)).toHaveLength(4);
+    expect(places[4]).toBeNull();
+  });
+});
+
+describe('собрать группу сюда', () => {
+  const point = { sceneId: 'scene', x: 510, y: 510 };
+
+  it('собирает выделенных вокруг точки', () => {
+    const { add, select, menu, openFloor, where } = setup([gather]);
+    openFloor('gather-grid');
+    add('a', 0);
+    add('b', 100);
+    add('stranger', 500, 500);
+    expect(menu.get('gather')!.isVisible!(point)).toBe(false);
+
+    select('a', 'b');
+    expect(menu.get('gather')!.isVisible!(point)).toBe(true);
+    void menu.get('gather')!.onSelect(point);
+    for (const id of ['a', 'b']) {
+      const [x, y] = where(id) as [number, number];
+      expect(Math.max(Math.abs(x - 500), Math.abs(y - 500))).toBe(50);
+    }
+    expect(where('a')).not.toEqual(where('b'));
+    expect(where('stranger')).toEqual([500, 500]);
+  });
+
+  it('переносит на этаж, который на экране', () => {
+    const { add, select, menu, openFloor, viewFloor, calls } = setup([gather]);
+    openFloor('gather-grid');
+    add('a', 0);
+    viewFloor('attic');
+    select('a');
+    void menu.get('gather')!.onSelect(point);
+    expect(calls[0]!.at(-1)).toEqual({ animate: false, floorId: 'attic' });
+  });
+
+  it('потом ставит токены туда же ещё раз, чтобы VTTG их перерисовал', () => {
+    vi.useFakeTimers();
+    const { add, select, menu, openFloor, where, walk, calls } = setup([gather]);
+    openFloor('gather-grid');
+    add('a', 0);
+    add('b', 100);
+    select('a', 'b');
+    void menu.get('gather')!.onSelect(point);
+    const place = where('a');
+    void walk('b', 1500);
+    calls.length = 0;
+    // Токены ещё едут: перенос посреди движения VTTG не рисует.
+    vi.advanceTimersByTime(REDRAW_DELAY);
+    expect(calls).toEqual([]);
+    vi.advanceTimersByTime(5000);
+    expect(calls.map(([name, , id]) => [name, id]).sort()).toEqual([
+      ['tokens.move', 'a'],
+      ['tokens.move', 'b'],
+    ]);
+    expect([where('a'), where('b')]).toEqual([place, [1500, 0]]);
+    vi.useRealTimers();
+  });
+
+  it('игроку недоступно', () => {
+    expect(setup([gather], false).menu.size).toBe(0);
+  });
+});
+
+describe('прикрепление', () => {
+  async function linked() {
+    const fake = setup([attach]);
+    fake.add('horse', 100);
+    fake.add('rider', 150);
+    fake.select('rider');
+    await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+    return fake;
+  }
+
+  it('прикреплённый токен едет следом на своём месте', async () => {
+    const { walk, where } = await linked();
+    await walk('horse', 300, 200);
+    expect(where('rider')).toEqual([350, 200]);
+    await walk('horse', 0);
+    expect(where('rider')).toEqual([50, 0]);
+  });
+
+  it('не едет дважды, если оба токена тащат вместе', async () => {
+    const { walk, where, calls } = await linked();
+    await walk('rider', 350, 200);
+    await walk('horse', 300, 200);
+    expect(where('rider')).toEqual([350, 200]);
+    expect(calls).toEqual([]);
+  });
+
+  it('переходит следом на другой этаж', async () => {
+    const { walk, calls } = await linked();
+    await walk('horse', 300, 0, { floorId: 'attic' });
+    expect(calls[0]!.at(-1)).toEqual({ animate: false, floorId: 'attic' });
+  });
+
+  it('открепляется', async () => {
+    const { menu, walk, where, context } = await linked();
+    expect(menu.get('detach')!.isVisible!(context('horse'))).toBe(false);
+    expect(menu.get('detach')!.isVisible!(context('rider'))).toBe(true);
+    await menu.get('detach')!.onSelect(context('rider'));
+    await walk('horse', 300);
+    expect(where('rider')).toEqual([150, 0]);
+  });
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+  it('в мире, где данные отстают от хука, собранная вместе с носителем остаётся в группе', async () => {
+    const fake = setup([attach, gather], true, true);
+    fake.openFloor('gather-grid');
+    fake.add('cart', 1000, 500);
+    fake.add('bag', 750, 400);
+    fake.select('bag');
+    await fake.menu.get('attach')!.onSelect(fake.context('cart'));
+
+    fake.select('cart', 'bag');
+    fake.menu.get('gather')!.onSelect({ sceneId: 'scene', x: 225, y: 225 } as never);
+    await settle();
+    await settle();
+    const [cart, bag] = [fake.where('cart'), fake.where('bag')] as number[][];
+    expect(Math.abs(bag![0]! - cart![0]!)).toBeLessThanOrEqual(50);
+    expect(Math.abs(bag![1]! - cart![1]!)).toBeLessThanOrEqual(50);
+    expect(fake.calls.filter(([name]) => name === 'tokens.move')).toHaveLength(2);
+  });
+
+  /** Собирает токены у точки и ждёт, пока данные сцены их догонят. */
+  async function gatherAt(fake: ReturnType<typeof setup>, ids: string[], x: number, y: number) {
+    fake.select(...ids);
+    void fake.menu.get('gather')!.onSelect({ sceneId: 'scene', x, y } as never);
+    await settle();
+    await settle();
+  }
+  const offset = (fake: ReturnType<typeof setup>, carrier: string, follower: string) => {
+    const [from, to] = [fake.where(carrier), fake.where(follower)] as number[][];
+    return [to![0]! - from![0]!, to![1]! - from![1]!];
+  };
+
+  it.each([false, true])('собранный без носителя едет за ним с нового места, отставание %s', async (lag) => {
+    const fake = setup([attach, gather], true, lag);
+    fake.openFloor('gather-grid');
+    fake.add('boat', 100);
+    fake.add('crew', 150);
+    fake.select('crew');
+    await fake.menu.get('attach')!.onSelect(fake.context('boat'));
+
+    await gatherAt(fake, ['crew'], 525, 25);
+    expect(fake.where('crew')).toEqual([500, 0]);
+    await fake.walk('boat', 200);
+    await settle();
+    expect(fake.where('crew')).toEqual([600, 0]);
+  });
+
+  it('едет за носителем, даже если перед этим их только что собрали', async () => {
+    const fake = setup([attach, gather], true, true);
+    fake.openFloor('gather-grid');
+    fake.add('sled', 1000, 500);
+    fake.add('sack', 750, 400);
+    fake.select('sack');
+    await fake.menu.get('attach')!.onSelect(fake.context('sled'));
+    await gatherAt(fake, ['sled', 'sack'], 225, 225);
+    const before = offset(fake, 'sled', 'sack');
+
+    await gatherAt(fake, ['sled'], 1525, 925);
+    expect(fake.where('sled')).toEqual([1500, 900]);
+    expect(offset(fake, 'sled', 'sack')).toEqual(before);
+  });
+
+  it('перетащенный руками носитель не считается перенесённым', async () => {
+    const fake = setup([attach, gather]);
+    fake.openFloor('gather-grid');
+    fake.add('ship', 100);
+    fake.add('sailor', 150);
+    fake.select('sailor');
+    await fake.menu.get('attach')!.onSelect(fake.context('ship'));
+
+    await gatherAt(fake, ['ship', 'sailor'], 525, 25);
+    await fake.walk('ship', 1000);
+    await gatherAt(fake, ['sailor'], 425, 25);
+    await fake.walk('ship', 1100);
+    expect(fake.where('sailor')).toEqual([500, 0]);
+  });
+
+  it('не выезжает за край карты', async () => {
+    const { walk, where } = await linked();
+    await walk('horse', 1950);
+    expect(where('rider')).toEqual([1950, 0]);
+    await walk('horse', 1000);
+    expect(where('rider')).toEqual([1050, 0]);
+  });
+
+  it('не даёт замкнуть цепочку', async () => {
+    const { add, select, menu, context } = await linked();
+    add('bag', 200);
+    select('bag');
+    await menu.get('attach')!.onSelect(context('rider'));
+    select('horse');
+    expect(menu.get('attach')!.isVisible!(context('bag'))).toBe(false);
+    expect(menu.get('attach')!.isVisible!(context('horse'))).toBe(false);
+  });
+});

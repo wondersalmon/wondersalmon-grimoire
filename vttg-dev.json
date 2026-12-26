@@ -1,0 +1,7 @@
+{
+  "module": "dist/wondersalmon-grimoire",
+  "world": "Grimoire test",
+  "gm": "Administrator",
+  "player": "Игрок",
+  "scenarios": ["tests/world/table.mjs", "tests/world/combat.mjs"]
+}

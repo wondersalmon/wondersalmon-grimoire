@@ -1,0 +1,207 @@
+import { h, watch } from 'vue';
+
+import type {
+  CanvasLayerContext,
+  PixiGraphics,
+  TokenDecorationContext,
+  TokenDisplayProps,
+} from '../shared/vttg';
+import { runCleanups } from '../shared/cleanup';
+import type { Feature } from '../shared/featureRunner';
+import { createHealthProbe } from '../shared/healthProbe';
+import { addToToolbar } from '../shared/toolbar';
+import ToolbarButton from '../shared/ToolbarButton.vue';
+import { colorOf, readKind } from './creature';
+import { createFloorStains, type Stain } from './floorStains';
+import { createSplat, hash } from './splat';
+
+const DROPLET_OFF = [
+  'M12 3.5c3 4 5.5 7 5.5 10.2a5.5 5.5 0 0 1-11 0C6.5 10.5 9 7.5 12 3.5Z',
+  'M4 4l16 16',
+];
+/** Доля здоровья, ниже которой удары проливают кровь. */
+const THRESHOLD = 0.5;
+const OPACITY = 0.85;
+
+/** Здоровье токена по последним показаниям. */
+interface Body {
+  entityId: unknown;
+  current: number;
+  max: number;
+  kind: string;
+}
+
+interface Layer extends Pick<CanvasLayerContext, 'container' | 'pixi' | 'scene' | 'floorId'> {
+  drawn: Map<string, PixiGraphics>;
+}
+
+/**
+ * Смотрим только на ресурс, который система сама назвала здоровьем: у стресса
+ * или усталости малое значение ничего плохого не значит.
+ */
+function readBody({ entity, resources }: TokenDisplayProps): { body: Body | null } {
+  const health = resources?.find((resource) => resource.health);
+  if (!health || health.max <= 0) return { body: null };
+
+  const { current, max } = health;
+  return { body: { entityId: entity?.id, current, max, kind: readKind(entity) } };
+}
+
+/** Рост максимума и смена существа у токена доли здоровья меняют, но это не удар. */
+function isWounded(before: Body | undefined, { entityId, current, max }: Body): before is Body {
+  if (!before || before.entityId !== entityId) return false;
+  return current < before.current && current / max < THRESHOLD;
+}
+
+/** Чем больше здоровья снял удар, тем больше пятно. */
+function createStain(
+  { tokenId, getToken, getSize }: TokenDecorationContext,
+  before: Body,
+  { current, max, kind }: Body,
+): { floorId: string; stain: Stain } | null {
+  const token = getToken();
+  // Кровь на полу выдала бы игрокам скрытый токен.
+  if (!token || token.hidden) return null;
+
+  const size = getSize();
+  const x = Math.round(token.x + size / 2);
+  const y = Math.round(token.y + size / 2);
+  const damage = Math.min((before.current - current) / max, 1);
+  const radius = Math.round(size * (0.7 + 0.5 * damage));
+  // Данные этажа видны игрокам, поэтому здоровье не пишем открыто. От подбора хеш
+  // не защищает.
+  const seed = hash([tokenId, x, y, before.current, current, max].join('/')).toString(36);
+  return { floorId: token.floorId || 'base', stain: { seed, x, y, radius, kind } };
+}
+
+/**
+ * Пятна крови по образцу Splatter для Foundry: каждый удар, после которого
+ * осталось меньше половины здоровья, оставляет на полу пятно. Цвет зависит от
+ * типа существа. Пятна лежат, пока мастер не уберёт их кнопкой.
+ *
+ * За здоровьем следит клиент мастера, остальные только рисуют.
+ */
+export const blood: Feature = {
+  key: 'blood',
+  start(api) {
+    const cleanups: Array<() => void> = [];
+    const stop = () => runCleanups(cleanups.splice(0).reverse());
+
+    const { readings, HealthProbe } = createHealthProbe(readBody);
+    const floorStains = createFloorStains(api, repaint);
+    const tokens = new Map<string, TokenDecorationContext>();
+    const layers = new Set<Layer>();
+    let known = new Map<string, Body>();
+
+    function paint(layer: Layer): void {
+      const stains = floorStains.read(layer.scene.id, layer.floorId ?? 'base');
+      const seeds = new Set(stains.map(({ seed }) => seed));
+      for (const [seed, graphics] of layer.drawn) {
+        if (seeds.has(seed)) continue;
+        graphics.destroy();
+        layer.drawn.delete(seed);
+      }
+
+      for (const { seed, x, y, radius, kind } of stains) {
+        if (layer.drawn.has(seed)) continue;
+        const color = colorOf(kind);
+        const { pool, drops } = createSplat(seed, radius);
+        const graphics = new layer.pixi.Graphics();
+        graphics.poly(pool.map((value, index) => value + (index % 2 ? y : x))).fill({ color });
+        for (const drop of drops) {
+          graphics.circle(x + drop.x, y + drop.y, drop.radius).fill({ color });
+        }
+        graphics.alpha = OPACITY;
+        layer.container.addChild(graphics);
+        layer.drawn.set(seed, graphics);
+      }
+    }
+
+    function repaint(sceneId: string): void {
+      for (const layer of layers) if (layer.scene.id === sceneId) paint(layer);
+    }
+
+    /** Сравнивает здоровье с прошлым. Первое показание токена — только точка отсчёта. */
+    function checkWounds(): void {
+      const previous = known;
+      known = new Map();
+      const spilled = new Map<string, { sceneId: string; floorId: string; stains: Stain[] }>();
+
+      for (const [tokenId, { body }] of readings) {
+        if (!body) continue;
+        known.set(tokenId, body);
+
+        const before = previous.get(tokenId);
+        const context = tokens.get(tokenId);
+        const result = context && isWounded(before, body) && createStain(context, before, body);
+        if (!result) continue;
+
+        const { sceneId } = context;
+        const { floorId, stain } = result;
+        const key = `${sceneId}/${floorId}`;
+        const floor = spilled.get(key) ?? { sceneId, floorId, stains: [] };
+        floor.stains.push(stain);
+        spilled.set(key, floor);
+      }
+
+      if (!api.scene.isGM()) return;
+      for (const { sceneId, floorId, stains } of spilled.values()) {
+        void floorStains.add(sceneId, floorId, stains);
+      }
+    }
+
+    function clear(): void {
+      const scene = api.scene.getCurrentScene();
+      if (scene) void floorStains.clear(scene.id);
+    }
+
+    try {
+      cleanups.push(watch(() => [...readings], checkWounds));
+
+      const hookId = api.hooks.on('floors:changed', repaint);
+      cleanups.push(() => api.hooks.off(hookId));
+
+      api.canvas.registerLayer({
+        id: 'blood',
+        level: 'below-tokens',
+        floorScope: 'per-floor',
+        create({ container, pixi, scene, floorId }) {
+          const layer: Layer = { container, pixi, scene, floorId, drawn: new Map() };
+          layers.add(layer);
+          paint(layer);
+          return () => layers.delete(layer);
+        },
+      });
+      cleanups.push(() => api.canvas.unregisterLayer('blood'));
+
+      api.canvas.registerTokenDecoration({
+        id: 'blood-place',
+        create(context) {
+          tokens.set(context.tokenId, context);
+          return () => {
+            if (tokens.get(context.tokenId) === context) tokens.delete(context.tokenId);
+          };
+        },
+      });
+      cleanups.push(() => api.canvas.unregisterTokenDecoration('blood-place'));
+
+      api.canvas.registerTokenDisplay({
+        id: 'blood-health',
+        component: HealthProbe,
+        placement: 'append',
+      });
+      cleanups.push(() => api.canvas.unregisterTokenDisplay('blood-health'));
+
+      if (api.scene.isGM()) {
+        const label = 'Убрать пятна крови со сцены';
+        const render = () => h(ToolbarButton, { label, paths: DROPLET_OFF, onPress: clear });
+        cleanups.push(addToToolbar(api, { id: 'blood', order: 10, component: { render } }));
+      }
+    } catch (error) {
+      stop();
+      throw error;
+    }
+
+    return stop;
+  },
+};
