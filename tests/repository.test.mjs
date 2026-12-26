@@ -54,6 +54,7 @@ describe('поиск почты', () => {
   it('в правках смотрит только добавленное', () => {
     const masked = 'noreply@github.com';
     expect(findInPatch(['+++ b/a.md', `+${real}`, `+${masked}`].join('\n'), 'abc')).toEqual(['abc: s…@…']);
+    expect(findInPatch(`+${[...real].join('\0')}`, 'abc')).toEqual(['abc: s…@…']);
     expect(findInPatch(`-${real}\n Было`, 'abc')).toEqual([]);
   });
 

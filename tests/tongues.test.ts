@@ -72,9 +72,9 @@ describe('языки', () => {
     const { speak, send } = setup();
     expect(speak('эльф')).toBeUndefined();
     const sent = send(typed('У мельницы')) as OutgoingMessage;
-    expect(sent.content).toBe('У мельницы <em><em>Эльфийский</em></em>');
+    expect(sent.content).toBe('У мельницы <em><em><em>Эльфийский</em></em></em>');
     expect(sent.restrictedContent!.userIds.sort()).toEqual(['friend', USER_ID]);
-    expect(sent.restrictedContent!.fallbackContent).toMatch(/ <em><em>Незнакомый язык<\/em><\/em>$/);
+    expect(sent.restrictedContent!.fallbackContent).toMatch(/ <em><em><em>Незнакомый язык<\/em><\/em><\/em>$/);
     expect(sent.restrictedContent!.fallbackContent).not.toMatch(/мельниц|Эльф/i);
   });
 
@@ -364,7 +364,7 @@ describe('языки', () => {
     const options = picker.findAll('option').map((option) => option.text());
     expect(options).toEqual(['Обычная речь', 'Общий', 'Эльфийский']);
     await picker.get('select').setValue('elvish');
-    expect(send(typed('Привет'))).toMatchObject({ content: 'Привет <em><em>Эльфийский</em></em>' });
+    expect(send(typed('Привет'))).toMatchObject({ content: 'Привет <em><em><em>Эльфийский</em></em></em>' });
     picker.unmount();
   });
 

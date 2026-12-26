@@ -33,12 +33,13 @@ function checkHistory() {
 }
 
 /** В package-lock.json бывают адреса авторов чужих пакетов. */
-const PATCH = ['-p', '--unified=0', '--no-color', '--no-ext-diff', '--no-textconv'];
+const PATCH = ['-p', '--text', '--unified=0', '--no-color', '--no-ext-diff', '--no-textconv'];
 const FILES = ['--', '.', ':(exclude)package-lock.json'];
 
 /** Почта в добавленных строках, вместе с путями файлов. */
 export const findInPatch = (patch, name) => {
-  const added = patch.split('\n').flatMap((line) => (line.startsWith('+') ? [line.slice(1)] : []));
+  // Файл в UTF-16, например из `>` старой PowerShell, git отдаёт с нулями между буквами.
+  const added = patch.replaceAll('\0', '').split('\n').flatMap((line) => (line.startsWith('+') ? [line.slice(1)] : []));
   return findEmails(added.join('\n')).map((email) => `${name}: ${hide(email)}`);
 };
 

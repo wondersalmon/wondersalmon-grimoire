@@ -81,13 +81,16 @@ export const turnOrigin: Feature = {
         origin = { sceneId: scene.id, tokenId, floorId, x, y, size, time: Date.now(), stops: [] };
       }
 
+      /** Последняя поправка: этаж мог смениться, и тогда это не она. */
+      let dropped: Stop[] = [];
+
       /** Дошёл обратно — путь складывается, а поправку и подъём на месте убираем. */
       function dropCorrection({ stops, ...start }: Origin): void {
         const [before, last, now] = [start, ...stops].slice(-3);
         if (!before || !last || !now || !isSamePlace(before, now)) return;
         const isOnSpot = last.x === now.x && last.y === now.y;
         if (!isOnSpot && now.time - last.time > CORRECTION) return;
-        stops.length -= 2;
+        dropped = stops.splice(-2);
         // Следующий Ctrl+Z подряд — тоже поправка.
         const left = stops.at(-1);
         if (left) left.time = now.time;
@@ -100,6 +103,7 @@ export const turnOrigin: Feature = {
         const stop = { x, y, floorId, time: Date.now() };
         if (stops.length >= MAX_STOPS || isSamePlace(stops.at(-1) ?? origin, stop)) return;
         stops.push(stop);
+        dropped = [];
         dropCorrection(origin);
       }
 
@@ -110,6 +114,8 @@ export const turnOrigin: Feature = {
       function changeFloor(sceneId: string, tokenId: string, floorId: string): void {
         if (origin?.sceneId !== sceneId || origin.tokenId !== tokenId) return;
         const { stops } = origin;
+        if (Date.now() - (dropped.at(-1)?.time ?? 0) < SAME_MOVE) stops.push(...dropped);
+        dropped = [];
         const last = stops.at(-1);
         const { x, y, floorId: from } = last ?? origin;
         if (from === floorId) return;

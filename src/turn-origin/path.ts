@@ -98,7 +98,11 @@ export function tracePath(
     for (let step = 0; step <= steps; step += 1) {
       const share = step / steps;
       const at = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
-      if (from.floorId === floorId && to.floorId === floorId) cover(at, walked + length * share);
+      // Перешёл на другой этаж: на каждом известен только свой конец пути.
+      const isFirst = step === 0 && from.floorId === floorId;
+      const isLast = step === steps && to.floorId === floorId;
+      const isWhole = from.floorId === floorId && to.floorId === floorId;
+      if (isWhole || isFirst || isLast) cover(at, walked + length * share);
     }
     walked += length;
   });

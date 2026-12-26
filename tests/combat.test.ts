@@ -318,6 +318,24 @@ describe('путь за ход', () => {
     vi.useRealTimers();
   });
 
+  it('перенос на другой этаж над прежним местом — не поправка', () => {
+    vi.useFakeTimers();
+    const fake = createApi({}, { hasLag: true });
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    const settings = { shape: 'square', cellSize: 50, scale: 5, units: 'ft' };
+    const { labels } = fake.openFloor('turn-origin-distance', 'base', settings);
+    fake.viewFloor('attic');
+    fake.setEncounter(encounter(0));
+    fake.api.tokens.move('scene', 'token-ogre', { x: 225, y: 25 });
+    vi.advanceTimersByTime(1000);
+    fake.api.tokens.move('scene', 'token-ogre', { x: 25, y: 25 }, { floorId: 'attic' });
+    vi.advanceTimersByTime(50);
+    fake.emit('token:floor-changed', 'scene', 'token-ogre', 'attic');
+    expect(labels.at(-1)!.text).toBe('40 фт');
+    vi.useRealTimers();
+  });
+
   it('игроку не выдаёт, где стояло чудовище', () => {
     const { setEncounter, walk, isShown } = setup(false);
     setEncounter(encounter(0));

@@ -240,7 +240,8 @@ describe('текст для журнала', () => {
   it('разметку чата переводит в обычный текст', () => {
     expect(toPlainText('<p>Раз <b>два</b></p><p>три<br>четыре</p>')).toBe('Раз два\nтри\nчетыре');
     expect(toPlainText('<script>alert(1)</script>Да')).toBe('Да');
-    expect(toPlainText('ᚠᚢ <em><em>Незнакомый язык</em></em>')).toBe('ᚠᚢ (Незнакомый язык)');
+    expect(toPlainText('ᚠᚢ <em><em><em>Незнакомый язык</em></em></em>')).toBe('ᚠᚢ (Незнакомый язык)');
+    expect(toPlainText('<em>Я <em>тихо</em> говорю</em>')).toBe('Я тихо говорю');
   });
 
   it('чужой Markdown остаётся текстом', () => {

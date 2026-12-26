@@ -22,9 +22,9 @@ const WILL_BE_OPEN = 'Отправите ещё раз — прочитают в
 
 /**
  * Пометка языка. Из разметки VTTG пропускает в чат только простые теги без классов,
- * поэтому tongueMark.css узнаёт её по двойному курсиву.
+ * поэтому tongueMark.css узнаёт её по тройному курсиву: сам человек так не напишет.
  */
-const mark = (label: string): string => `<em><em>${escapeHtml(label)}</em></em>`;
+const mark = (label: string): string => `<em><em><em>${escapeHtml(label)}</em></em></em>`;
 
 const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
