@@ -28,6 +28,7 @@ import type {
 type Decoration = Parameters<ModuleApi['canvas']['registerTokenDecoration']>[0];
 type Layer = Parameters<ModuleApi['canvas']['registerLayer']>[0];
 /** Контекст у каждого меню свой, поэтому тест передаёт любой. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyMenuItem = MenuItem<string, any>;
 type Tool = Parameters<ModuleApi['canvas']['registerTool']>[0];
 type Place = Omit<SceneToken, 'id'>;
