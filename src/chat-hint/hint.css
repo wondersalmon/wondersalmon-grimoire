@@ -1,8 +1,8 @@
-/* Выше панели чата, щелчки проходят в поле. */
+/* Выше открытой панели чата (4850), щелчки проходят в поле. */
 .qol-chat-ghost,
 .qol-chat-line {
   position: fixed;
-  z-index: 3300;
+  z-index: 5000;
   pointer-events: none;
 }
 

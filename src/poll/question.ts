@@ -6,7 +6,7 @@ export interface Question {
 export const MAX_OPTIONS = 8;
 const MAX_TEXT = 200;
 const MAX_OPTION = 60;
-export const EXAMPLE = '/голос Куда идём? @ *Налево *Направо';
+export const EXAMPLE = '/выбор Куда идём? @ *Налево *Направо';
 
 /** Чего ещё не хватает в набранном вопросе. */
 export function findMissing(input: string): string {

@@ -8,8 +8,8 @@ function createFeature(key: string) {
   return { key, stop, start: vi.fn(() => stop) };
 }
 
-const SECTION = 'section';
-const asSection = (features: Feature[]) => [{ key: SECTION, features }];
+const GROUP = 'group';
+const asGroup = (features: Feature[]) => [{ key: GROUP, features }];
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -18,7 +18,7 @@ describe('runFeatures', () => {
     const on = createFeature('on');
     const off = createFeature('off');
     const hidden = createFeature('hidden');
-    runFeatures(createApi({ on: true, off: false }).api, asSection([on, off, hidden]));
+    runFeatures(createApi({ on: true, off: false }).api, asGroup([on, off, hidden]));
 
     expect(on.start).toHaveBeenCalledOnce();
     expect(off.start).not.toHaveBeenCalled();
@@ -28,7 +28,7 @@ describe('runFeatures', () => {
   it('следует за сменой настройки и не запускает функцию дважды', () => {
     const feature = createFeature('bars');
     const { api, change } = createApi({ bars: false });
-    runFeatures(api, asSection([feature]));
+    runFeatures(api, asGroup([feature]));
 
     change('bars', true);
     change('bars', true);
@@ -39,52 +39,52 @@ describe('runFeatures', () => {
     expect(feature.stop).toHaveBeenCalledOnce();
   });
 
-  it('общий переключатель гасит весь раздел и возвращает только включённые функции', () => {
+  it('общий переключатель гасит весь подраздел и возвращает только включённые функции', () => {
     const on = createFeature('on');
     const off = createFeature('off');
     const later = createFeature('later');
-    const { api, change } = createApi({ [SECTION]: true, on: true, off: false, later: false });
-    runFeatures(api, asSection([on, off, later]));
+    const { api, change } = createApi({ [GROUP]: true, on: true, off: false, later: false });
+    runFeatures(api, asGroup([on, off, later]));
 
-    change(SECTION, false);
+    change(GROUP, false);
     expect(on.stop).toHaveBeenCalledOnce();
 
-    // Пока раздел выключен, функция только запоминает своё состояние.
+    // Пока подраздел выключен, функция только запоминает своё состояние.
     change('later', true);
     expect(later.start).not.toHaveBeenCalled();
 
-    change(SECTION, true);
+    change(GROUP, true);
     expect(on.start).toHaveBeenCalledTimes(2);
     expect(later.start).toHaveBeenCalledOnce();
     expect(off.start).not.toHaveBeenCalled();
   });
 
-  it('при выключенном разделе ничего не запускает', () => {
+  it('при выключенном подразделе ничего не запускает', () => {
     const feature = createFeature('on');
-    runFeatures(createApi({ [SECTION]: false, on: true }).api, asSection([feature]));
+    runFeatures(createApi({ [GROUP]: false, on: true }).api, asGroup([feature]));
 
     expect(feature.start).not.toHaveBeenCalled();
   });
 
-  it('переключатель раздела не трогает функции другого', () => {
-    const [table, combat] = [createFeature('title'), createFeature('blood')];
+  it('переключатель подраздела не трогает функции другого', () => {
+    const [chat, scene] = [createFeature('title'), createFeature('blood')];
     const { api, change } = createApi({ title: true, blood: true });
     runFeatures(api, [
-      { key: 'table', features: [table] },
-      { key: 'combat', features: [combat] },
+      { key: 'group-chat', features: [chat] },
+      { key: 'group-scene', features: [scene] },
     ]);
 
-    change('table', false);
-    expect(table.stop).toHaveBeenCalledOnce();
-    expect(combat.stop).not.toHaveBeenCalled();
+    change('group-chat', false);
+    expect(chat.stop).toHaveBeenCalledOnce();
+    expect(scene.stop).not.toHaveBeenCalled();
   });
 
-  it('функция включена, только если включены и она, и её раздел', () => {
+  it('функция включена, только если включены и она, и её подраздел', () => {
     const check = (settings: Record<string, boolean>) =>
-      isFeatureEnabled(createApi(settings).api, SECTION, 'on');
+      isFeatureEnabled(createApi(settings).api, GROUP, 'on');
     expect(check({ on: true })).toBe(true);
-    expect(check({ on: true, [SECTION]: false })).toBe(false);
-    expect(check({ on: false, [SECTION]: true })).toBe(false);
+    expect(check({ on: true, [GROUP]: false })).toBe(false);
+    expect(check({ on: false, [GROUP]: true })).toBe(false);
   });
 
   it('сбой одной функции не мешает остальным', () => {
@@ -96,7 +96,7 @@ describe('runFeatures', () => {
       },
     };
     const healthy = createFeature('healthy');
-    runFeatures(createApi({ broken: true, healthy: true }).api, asSection([broken, healthy]));
+    runFeatures(createApi({ broken: true, healthy: true }).api, asGroup([broken, healthy]));
 
     expect(healthy.start).toHaveBeenCalledOnce();
     expect(console.error).toHaveBeenCalledOnce();
@@ -115,7 +115,7 @@ describe('runFeatures', () => {
       if (key === 'broken') throw new Error('сбой');
       return get(key);
     };
-    runFeatures(api, asSection([first, broken, last]));
+    runFeatures(api, asGroup([first, broken, last]));
 
     expect(last.start).toHaveBeenCalledOnce();
     dispose();
@@ -125,7 +125,7 @@ describe('runFeatures', () => {
   it('после выгрузки смена настройки ничего не запускает', () => {
     const feature = createFeature('bars');
     const { api, change, dispose } = createApi({ bars: false });
-    runFeatures(api, asSection([feature]));
+    runFeatures(api, asGroup([feature]));
 
     dispose();
     change('bars', true);
@@ -140,7 +140,7 @@ describe('runFeatures', () => {
     });
     const second = createFeature('second');
     const { api, dispose } = createApi({ first: true, second: true });
-    runFeatures(api, asSection([first, second]));
+    runFeatures(api, asGroup([first, second]));
 
     dispose();
     expect(first.stop).toHaveBeenCalledOnce();

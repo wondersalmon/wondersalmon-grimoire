@@ -5,7 +5,7 @@ import { count, creature, isDrawn, placeOf, shows, textOf, withTable } from './s
 export const timeout = 200;
 
 export default (table) =>
-  withTable(table, async ({ gm, player, check, eventually, sceneId, neighborId, hero, rat, second }) => {
+  withTable(table, async ({ gm, player, check, eventually, onTidy, sceneId, neighborId, hero, rat, second, sampleId }) => {
     const both = [['мастер', gm], ['игрок', player]];
     const fight = async () => (await gm.state()).combat;
     const totals = async () =>
@@ -113,6 +113,57 @@ export default (table) =>
     // Списка существ в API нет, смотрим в панель.
     await gm.press('Существа');
     await eventually('само существо осталось', () => shows(gm, '[тест] Крыса'), Boolean);
-    await gm.press('Существа');
     await clear('кнопка убрала пятна');
+
+    // Отряд: пункт меню в списке существ, щелчок по карте, бой
+    const copies = (user = gm) =>
+      user.eval(`globalThis.__VTTHost['@/stores/worldStore'].useWorldStore().currentWorld.creatures
+        .filter(({ name }) => /^\\[тест\\] Вожак \\d+$/.test(name))
+        .map(({ id, name, system }) => ({ id, name, max: system.hitPoints.max }))`);
+    onTidy('отряд', async ({ gm: master }) => {
+      for (const { id } of await copies(master)) await master.call('creatures.remove', id);
+    });
+    const { hitPoints, ...sheet } = creature(20);
+    const formula = '1d1+4';
+    // Своё имя: другие крысы в списке могли остаться от прошлых проверок.
+    await gm.call('creatures.update', sampleId, {
+      name: '[тест] Вожак',
+      system: { ...sheet, hitPoints: { ...hitPoints, formula } },
+    });
+    await eventually('новое имя в списке', () => shows(gm, '[тест] Вожак'), Boolean);
+    const openSquad = async () => {
+      const [x, y] = await gm.eval(`(() => {
+        const names = [...document.querySelectorAll('h3')].filter(
+          (it) => it.textContent.trim() === '[тест] Вожак' && it.offsetParent,
+        );
+        const { left, top } = names.at(-1).getBoundingClientRect();
+        return [Math.round(left + 20), Math.round(top + 10)];
+      })()`);
+      await gm.click(x, y, 'right');
+      await delay(500);
+      await gm.press('Поставить отряд');
+      await eventually('плашка отряда открыта', () => count(gm, '.squad-bar'), (it) => it === 1);
+    };
+    await openSquad();
+    check('плашка показывает формулу хитов', (await textOf(gm, '.squad-bar')).includes('1к1+4'));
+    await gm.key('Escape');
+    await eventually('Escape убирает плашку', () => count(gm, '.squad-bar'), (it) => it === 0);
+    await openSquad();
+    await gm.press('Меньше');
+    await gm.press('Меньше');
+    await gm.press('Скрыть');
+    await gm.click(600, 350);
+    await eventually('три копии с номерами', async () => (await copies()).map(({ name }) => name).sort().join(), (it) =>
+      it === '[тест] Вожак 1,[тест] Вожак 2,[тест] Вожак 3');
+    check('хиты по формуле', (await copies()).every(({ max }) => max === 5), await copies());
+    const ids = (await copies()).map(({ id }) => id);
+    await eventually('весь отряд в бою с инициативой', async () => {
+      const rolled = await gm.eval(`globalThis.__vttgBridge.api.combat.getEncounter().entries
+        .filter(({ hasRolled }) => hasRolled).map(({ actorId }) => actorId).join()`);
+      return ids.filter((id) => rolled.split(',').includes(id)).length;
+    }, (it) => it === 3);
+    const own = async (user) => (await user.state()).tokens.filter(({ actorId }) => ids.includes(actorId));
+    check('мастер видит три токена', (await own(gm)).length === 3);
+    check('скрытых токенов игрок не видит', (await own(player)).every(({ hidden }) => hidden), await own(player));
+    await gm.press('Существа');
   });

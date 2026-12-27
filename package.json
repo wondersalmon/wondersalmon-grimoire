@@ -2,6 +2,7 @@
   "name": "wondersalmon-grimoire",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "«Гримуар мастера»: модуль для виртуального стола VTTG",
   "type": "module",
   "engines": {

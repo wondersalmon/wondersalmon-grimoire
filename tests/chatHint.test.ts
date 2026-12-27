@@ -8,7 +8,7 @@ const line = () => document.querySelector('.qol-chat-line');
 let stop = () => {};
 
 beforeEach(() => {
-  stop = addHint(['голос', 'vote'], { missing: findMissing, example: EXAMPLE });
+  stop = addHint(['выбор', 'vote'], { missing: findMissing, example: EXAMPLE });
 });
 afterEach(() => {
   stop();
@@ -18,25 +18,25 @@ afterEach(() => {
 
 describe('подсказка к команде', () => {
   it.each([
-    ['/голос', ' Вопрос @ *Вариант *Вариант'],
-    ['/голос ', 'Вопрос @ *Вариант *Вариант'],
+    ['/выбор', ' Вопрос @ *Вариант *Вариант'],
+    ['/выбор ', 'Вопрос @ *Вариант *Вариант'],
     ['/VOTE\u00a0', 'Вопрос @ *Вариант *Вариант'],
-    ['/голос Куда идём?', ' @ *Вариант *Вариант'],
-    ['/голос Куда идём? ', '@ *Вариант *Вариант'],
-    ['/голос Куда идём? @', ' *Вариант *Вариант'],
-    ['/голос Куда идём? @ *Лес', ' *Вариант'],
+    ['/выбор Куда идём?', ' @ *Вариант *Вариант'],
+    ['/выбор Куда идём? ', '@ *Вариант *Вариант'],
+    ['/выбор Куда идём? @', ' *Вариант *Вариант'],
+    ['/выбор Куда идём? @ *Лес', ' *Вариант'],
   ])('«%s» → «%s»', (text, missing) => {
     expect(suggest(text)?.missing).toBe(missing);
   });
 
-  it.each(['', 'голос', '/голосую', '/w Бард', 'Он сказал /голос', '/голос Куда? @ *Лес *Город'])(
+  it.each(['', 'выбор', '/выборы', '/w Бард', 'Он сказал /выбор', '/выбор Куда? @ *Лес *Город'])(
     'молчит на «%s»',
     (text) => expect(suggest(text)).toBeNull(),
   );
 
   it('после снятия команды молчит', () => {
     stop();
-    expect(suggest('/голос')).toBeNull();
+    expect(suggest('/выбор')).toBeNull();
   });
 });
 
@@ -44,7 +44,7 @@ describe('подсказка у поля чата', () => {
   function createEditor() {
     document.body.innerHTML =
       '<div class="chat-input-root"><div class="chat-editor" contenteditable="true" tabindex="0"></div></div>' +
-      '<div id="note" contenteditable="true" tabindex="0">/голос</div>';
+      '<div id="note" contenteditable="true" tabindex="0">/выбор</div>';
     return document.querySelector<HTMLElement>('.chat-editor')!;
   }
   const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -53,7 +53,7 @@ describe('подсказка у поля чата', () => {
     const editor = createEditor();
     editor.focus();
     expect(line()).toBeNull();
-    editor.textContent = '/голос ';
+    editor.textContent = '/выбор ';
     await settle();
     expect(line()?.textContent).toBe(`Вопрос @ *Вариант *Вариант\nНапример: ${EXAMPLE}`);
     editor.textContent = '';
@@ -63,7 +63,7 @@ describe('подсказка у поля чата', () => {
 
   it('пропадает, когда из поля ушли, и не трогает чужие поля', async () => {
     const editor = createEditor();
-    editor.textContent = '/голос';
+    editor.textContent = '/выбор';
     editor.focus();
     expect(line()).not.toBeNull();
     document.querySelector<HTMLElement>('#note')!.focus();
@@ -72,18 +72,18 @@ describe('подсказка у поля чата', () => {
 
   it('с последней командой убирает за собой всё', async () => {
     const editor = createEditor();
-    editor.textContent = '/голос';
+    editor.textContent = '/выбор';
     editor.focus();
     stop();
     expect(document.querySelector('.qol-chat-line, .qol-chat-ghost')).toBeNull();
-    editor.textContent = '/голос ';
+    editor.textContent = '/выбор ';
     await settle();
     expect(line()).toBeNull();
   });
 
   it('бледный текст встаёт за набранным, если есть место', () => {
     const editor = createEditor();
-    editor.textContent = '/голос';
+    editor.textContent = '/выбор';
     const rect = (left: number, right: number) => new DOMRect(left, 10, right - left, 20);
     vi.spyOn(Range.prototype, 'getClientRects').mockReturnValue([rect(12, 60)] as never);
     vi.spyOn(editor, 'getBoundingClientRect').mockReturnValue(rect(0, 200));

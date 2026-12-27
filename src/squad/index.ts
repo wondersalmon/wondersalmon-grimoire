@@ -1,0 +1,287 @@
+import { reactive, watch } from 'vue';
+
+import type { Box } from '../gather/places';
+import { addToOverlay } from '../overlay';
+import type { Feature } from '../shared/featureRunner';
+import { reportFailure } from '../shared/report';
+import { withCleanups } from '../shared/scope';
+import type { CanvasGrid, PixiGraphics, Point } from '../shared/vttg';
+import { trackTokenSizes } from '../tokenSizes';
+import { type Creature, findCreature, listCreatureNames } from '../worldStore';
+import { createScatter, planSquad, toCenter } from './aim';
+import { createChoice } from './choice';
+import { joinCombat } from './combat';
+import { findNextNumber, toBaseName } from './names';
+import SquadBar from './SquadBar.vue';
+
+const MENU_ITEM = 'squad';
+const TOOL = 'squad';
+const LAYER = 'squad-ghosts';
+const ACCENT = 0xff8a70;
+
+/** Сколько помнить место отряда, пока его токены не появятся в сцене. */
+const RECENT_TIME = 10_000;
+
+interface Recent {
+  sceneId: string;
+  floorId: string;
+  boxes: readonly Box[];
+  names: string[];
+  until: number;
+}
+
+/** Под мышью: где она, на какой сетке и этаже. */
+interface Aim {
+  point: Point;
+  grid: CanvasGrid;
+  floorId: string;
+}
+
+function describeHitPoints({ formula, maxHitPoints }: Creature): string {
+  if (formula) return `хиты ${formula.replace(/[dд]/gi, 'к')} каждому`;
+  return maxHitPoints ? `хиты ${maxHitPoints}: в листе нет формулы` : '';
+}
+
+/**
+ * Пункт «Поставить отряд» в меню существа: копии встают врассыпную там, где щёлкнули.
+ * У каждой свой номер, свои хиты и своя инициатива.
+ */
+export const squad: Feature = {
+  key: 'squad',
+  start: (api) =>
+    withCleanups((onStop) => {
+      if (!api.scene.isGM()) return;
+
+      const sizes = trackTokenSizes(api, 'squad-size');
+      onStop(sizes.stop);
+
+      let ghosts: PixiGraphics | null = null;
+      api.canvas.registerLayer({
+        id: LAYER,
+        level: 'above-fog',
+        floorScope: 'viewed',
+        create({ container, pixi }) {
+          const graphics = new pixi.Graphics();
+          container.addChild(graphics);
+          ghosts = graphics;
+          return () => {
+            if (ghosts === graphics) ghosts = null;
+          };
+        },
+      });
+      onStop(() => api.canvas.unregisterLayer(LAYER));
+
+      let cancel: (() => void) | null = null;
+      onStop(() => cancel?.());
+      const stopping = new AbortController();
+      onStop(() => stopping.abort());
+      /** Отряды ставим по очереди: номера второго зависят от имён первого. */
+      let placing: Promise<void> = Promise.resolve();
+      /** Своя очередь у боя: он ждёт сервера и не должен задерживать следующий отряд. */
+      let joining: Promise<void> = Promise.resolve();
+      /** Только что занятые места и имена: в данных сцены они появляются не сразу. */
+      let recent: Recent[] = [];
+      const listRecent = (sceneId: string) => {
+        recent = recent.filter(({ until }) => until > Date.now());
+        return recent.filter((it) => it.sceneId === sceneId);
+      };
+
+      function rollHitPoints(formula: string | undefined): number | undefined {
+        if (!formula) return undefined;
+        try {
+          const total = api.dice.parseAndRoll(formula)?.total;
+          return typeof total === 'number' && Number.isFinite(total) ? Math.max(1, Math.round(total)) : undefined;
+        } catch {
+          // Формулу в листе пишет человек. Не разобрали — остаются хиты из листа.
+          return undefined;
+        }
+      }
+
+      /** Имена тех, кто уже на сцене или в бою. */
+      function listTakenNames(sceneId: string): string[] {
+        const scene = api.scene.getCurrentScene();
+        const tokens = scene?.id === sceneId ? scene.tokens : [];
+        const fighters = api.combat.getEncounter()?.entries.map(({ actorName }) => actorName) ?? [];
+        return [
+          ...listCreatureNames(tokens.flatMap(({ actorId }) => actorId ?? [])),
+          ...fighters,
+          ...listRecent(sceneId).flatMap(({ names }) => names),
+        ];
+      }
+
+      /** Даёт копиям имена с номерами. До боя: он запоминает имя, с которым существо в него попало. */
+      function nameCopies(baseName: string, creatureIds: readonly string[], spot: Recent): void {
+        if (!baseName) return;
+        const first = findNextNumber(baseName, listTakenNames(spot.sceneId));
+        let failure: unknown;
+        creatureIds.forEach((id, index) => {
+          const name = `${baseName} ${first + index}`;
+          try {
+            api.creatures.update(id, { name });
+            spot.names.push(name);
+          } catch (error) {
+            failure ??= error;
+          }
+        });
+        if (failure) reportFailure(api, 'Не все в отряде получили номера', failure);
+      }
+
+      async function place(creature: Creature, spot: Recent, isHidden: boolean): Promise<string[]> {
+        const results = await Promise.allSettled(
+          spot.boxes.map((box) =>
+            api.tokens.placeCopy(spot.sceneId, {
+              creatureId: creature.id,
+              ...toCenter(box),
+              floorId: spot.floorId,
+              hidden: isHidden,
+              // Места уже посчитаны по сетке.
+              snap: false,
+              // Без формулы — полные хиты: образец в списке может быть ранен.
+              resourceOverride: rollHitPoints(creature.formula) ?? creature.maxHitPoints,
+            }),
+          ),
+        );
+        const placed = results.flatMap((it) => (it.status === 'fulfilled' ? it.value.creatureId : []));
+        const failure = results.find((it) => it.status === 'rejected');
+        if (failure) {
+          reportFailure(api, `Поставлено ${placed.length} из ${results.length}`, failure.reason);
+        }
+        nameCopies(toBaseName(creature.name), placed, spot);
+        return placed;
+      }
+
+      async function join(creatureIds: string[]): Promise<void> {
+        if (stopping.signal.aborted || creatureIds.length === 0) return;
+        const left = await joinCombat(api, creatureIds, stopping.signal);
+        if (left > 0) {
+          api.notifications.warning('Не весь отряд в бою', `Без инициативы: ${left} из ${creatureIds.length}`);
+        }
+      }
+
+      function startAiming(creature: Creature): void {
+        cancel?.();
+        const scene = api.scene.getCurrentScene();
+        if (!scene) {
+          api.notifications.info('Сначала откройте сцену');
+          return;
+        }
+        const sceneId = scene.id;
+        const choice = reactive(createChoice());
+        const scatter = createScatter();
+        let aim: Aim | null = null;
+
+        function plan({ point, grid, floorId }: Aim) {
+          const current = api.scene.getCurrentScene();
+          if (current?.id !== sceneId) return [];
+          return planSquad({
+            point,
+            grid,
+            count: choice.count,
+            scale: creature.scale,
+            scatter,
+            taken: [
+              ...current.tokens
+                .filter((it) => (it.floorId ?? 'base') === floorId)
+                .map(({ id, x, y }) => ({ x, y, size: sizes.getSize(id) })),
+              ...listRecent(sceneId).flatMap((it) => (it.floorId === floorId ? it.boxes : [])),
+            ],
+            bounds: { width: current.width ?? Infinity, height: current.height ?? Infinity },
+          });
+        }
+
+        function draw(): void {
+          if (!ghosts || ghosts.destroyed) return;
+          ghosts.clear();
+          if (!aim) return;
+          const span = Math.max(1, Math.ceil(creature.scale));
+          for (const box of plan(aim)) {
+            const { x, y } = toCenter(box);
+            const radius = ((box.size / span) * creature.scale) / 2 - 2;
+            ghosts
+              .circle(x, y, radius)
+              .fill({ color: ACCENT, alpha: choice.isHidden ? 0.12 : 0.35 })
+              .stroke({ color: ACCENT, width: 2, alpha: 0.9 });
+          }
+        }
+
+        const stopWatching = watch(choice, draw);
+        const hideBar = addToOverlay(api, {
+          id: 'squad',
+          order: 100,
+          component: SquadBar,
+          props: {
+            name: toBaseName(creature.name) || 'Отряд',
+            hitPointsNote: describeHitPoints(creature),
+            choice,
+            onCancel: () => finish(),
+          },
+        });
+
+        function finish(): void {
+          // Снятый инструмент сам сообщает, что его закрыли.
+          if (cancel !== finish) return;
+          cancel = null;
+          aim = null;
+          draw();
+          stopWatching();
+          hideBar();
+          api.canvas.unregisterTool(TOOL);
+        }
+        cancel = finish;
+
+        // Кнопка инструмента нужна, только пока отряд ставят.
+        api.canvas.registerTool({
+          id: TOOL,
+          label: 'Поставить отряд',
+          icon: 'tabler:users-group',
+          hint: 'Щелчок по карте ставит отряд, Escape отменяет',
+          gmOnly: true,
+          cursor: 'crosshair',
+          onPointerMove({ worldX, worldY }, { grid, getViewedFloorId }) {
+            aim = { point: { x: worldX, y: worldY }, grid, floorId: getViewedFloorId() };
+            draw();
+          },
+          onPointerDown({ worldX, worldY, button }, { grid, getViewedFloorId }) {
+            if (button !== 0) return;
+            const floorId = getViewedFloorId();
+            const boxes = plan({ point: { x: worldX, y: worldY }, grid, floorId });
+            if (boxes.length === 0) {
+              api.notifications.warning('Здесь нет места', 'Щёлкните по свободному месту на карте');
+              return;
+            }
+            const { count, isHidden, isFighting } = choice;
+            finish();
+            if (boxes.length < count) {
+              api.notifications.warning('Не всем хватило места', `Поставлено: ${boxes.length}`);
+            }
+            const spot = { sceneId, floorId, boxes, names: [], until: Date.now() + RECENT_TIME };
+            recent.push(spot);
+            placing = placing
+              .then(async () => {
+                if (stopping.signal.aborted) return;
+                const placed = await place(creature, spot, isHidden);
+                if (!isFighting) return;
+                joining = joining
+                  .then(() => join(placed))
+                  .catch((error: unknown) =>
+                    reportFailure(api, 'Отряд на карте, но в бой не попал', error),
+                  );
+              })
+              .catch((error: unknown) => reportFailure(api, 'Не удалось поставить отряд', error));
+          },
+          onDeactivate: finish,
+        });
+        api.canvas.activateTool(TOOL);
+      }
+
+      api.contextMenu.register({
+        id: MENU_ITEM,
+        target: 'creature',
+        label: 'Поставить отряд',
+        icon: 'tabler:users-group',
+        gmOnly: true,
+        onSelect: ({ entityId }) => startAiming(findCreature(entityId)),
+      });
+      onStop(() => api.contextMenu.unregister(MENU_ITEM));
+    }),
+};

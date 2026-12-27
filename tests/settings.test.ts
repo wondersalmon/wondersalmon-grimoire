@@ -38,6 +38,7 @@ async function open(changed: Record<string, SettingValue> = {}) {
     toggle: (label: string) => find<HTMLInputElement>(`input[aria-label="${label}"]`),
     press: (label: string) => find(`button[aria-label="${label}"]`).trigger('click'),
     tabs: () => form.findAll('[role="tab"]').map((it) => it.text().replace(/\s+/g, ' ')),
+    counts: () => form.findAll('.qol-group small').map((it) => it.text()),
     refuse() {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       fake.api.settings.set = async () => {
@@ -49,12 +50,13 @@ async function open(changed: Record<string, SettingValue> = {}) {
 
 describe('окно «Гримуар мастера»', () => {
   it('показывает разделы вкладками, а в них все функции по группам', async () => {
-    const { tabs } = await open();
-    expect(tabs()).toEqual(['Бытовая магия 8 из 8', 'Боевая магия 7 из 8']);
+    const { tabs, counts } = await open();
+    expect(tabs()).toEqual(['Бытовая магия', 'Боевая магия']);
+    expect(counts()).toEqual(['3 из 3', '2 из 2', '3 из 3']);
     for (const [index, section] of sections.entries()) {
       await form.findAll('[role="tab"]')[index]!.trigger('click');
       const titles = section.groups.map(({ title }) => title);
-      expect(form.findAll('h3').map((it) => it.text())).toEqual(titles);
+      expect(form.findAll('.qol-group__title').map((it) => it.text())).toEqual(titles);
       expect(form.findAll('.qol-feature')).toHaveLength(listEntries(section).length);
     }
     expect(form.text()).not.toContain('Служебная');
@@ -69,11 +71,11 @@ describe('окно «Гримуар мастера»', () => {
   });
 
   it('сохраняет переключатель и возвращает прежнее значение при отказе', async () => {
-    const { toggle, settings, notices, refuse, tabs } = await open();
+    const { toggle, settings, notices, refuse, counts } = await open();
     await toggle('Титр').setValue(false);
     await flushPromises();
     expect(settings.title).toBe(false);
-    expect(tabs()[0]).toContain('7 из 8');
+    expect(counts()[0]).toBe('2 из 3');
 
     refuse();
     await toggle('Титр').setValue(true);
@@ -82,18 +84,24 @@ describe('окно «Гримуар мастера»', () => {
     expect(notices.at(-1)).toContain('Настройка не сохранилась');
   });
 
-  it('выключенный раздел гасит функции, но помнит их состояние', async () => {
-    const { toggle, refuse, tabs } = await open();
-    const section = toggle('Весь раздел: «Бытовая магия»');
-    await section.setValue(false);
+  it('выключенный подраздел сворачивается, но помнит состояние функций', async () => {
+    const { toggle, refuse, counts, settings } = await open({ poll: false });
+    const isShown = (label: string) => form.find(`input[aria-label="${label}"]`).exists();
+    const group = toggle('Подраздел «Всем за столом»');
+    await group.setValue(false);
     await flushPromises();
-    expect([toggle('Титр').element.checked, toggle('Титр').element.disabled]).toEqual([true, true]);
-    expect(tabs()[0]).toContain('выключен');
+    expect(settings).toMatchObject({ 'group-everyone': false, title: true, poll: false });
+    expect(counts()).toEqual(['Титр, Голосование, Перерыв', '2 из 2', '3 из 3']);
+    expect([isShown('Титр'), isShown('Языки')]).toEqual([false, true]);
+
+    await group.setValue(true);
+    await flushPromises();
+    expect([toggle('Титр').element.checked, toggle('Голосование').element.checked]).toEqual([true, false]);
 
     refuse();
-    await section.setValue(true);
+    await group.setValue(false);
     await flushPromises();
-    expect([section.element.checked, toggle('Титр').element.disabled]).toEqual([false, true]);
+    expect([group.element.checked, isShown('Титр')]).toEqual([true, true]);
   });
 
   it('оформление раскрывается шестерёнкой, сохраняется и сбрасывается', async () => {

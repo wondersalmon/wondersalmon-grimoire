@@ -10,12 +10,12 @@
   "language": "ru",
   "compatibility": { "minimum": "1.0.137" },
   "apiVersion": 2,
-  "permissions": ["canvas", "scene-write", "context-menu", "token-write", "combat-write", "journal-write", "keybindings", "notifications", "settings", "modals", "socket"],
+  "permissions": ["canvas", "scene-write", "context-menu", "token-write", "creature-write", "combat-write", "journal-write", "keybindings", "notifications", "settings", "modals", "socket"],
   "settings": [
     {
-      "key": "table",
-      "label": "Раздел «Бытовая магия»",
-      "description": "Выключает сразу все функции для чата, токенов и перерыва. Их настройки сохраняются.",
+      "key": "group-everyone",
+      "label": "Подраздел «Всем за столом»",
+      "description": "Выключает сразу титр, голосование и перерыв. Их настройки сохраняются.",
       "type": "boolean",
       "default": true,
       "scope": "world",
@@ -105,7 +105,25 @@
     {
       "key": "poll",
       "label": "Голосование",
-      "description": "«/голос Куда идём? @ *Налево *Направо» — кнопки у всех.",
+      "description": "«/выбор Куда идём? @ *Налево *Направо» — кнопки у всех.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "ready-check",
+      "label": "Перерыв",
+      "description": "Кнопка с чашкой: пауза и отметки, кто отошёл.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "group-chat",
+      "label": "Подраздел «Чат»",
+      "description": "Выключает сразу языки и заметки из чата. Их настройки сохраняются.",
       "type": "boolean",
       "default": true,
       "scope": "world",
@@ -139,6 +157,15 @@
       "playerReadable": true
     },
     {
+      "key": "group-tokens",
+      "label": "Подраздел «Токены»",
+      "description": "Выключает сразу сбор группы, прикрепление и жребий. Их настройки сохраняются.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
       "key": "gather",
       "label": "Сбор группы",
       "description": "ПКМ по карте: выделенные токены сходятся сюда.",
@@ -166,18 +193,9 @@
       "playerReadable": true
     },
     {
-      "key": "ready-check",
-      "label": "Перерыв",
-      "description": "Кнопка с чашкой: пауза и отметки, кто отошёл.",
-      "type": "boolean",
-      "default": true,
-      "scope": "world",
-      "playerReadable": true
-    },
-    {
-      "key": "combat",
-      "label": "Раздел «Боевая магия»",
-      "description": "Выключает сразу все функции для боя. Их настройки сохраняются.",
+      "key": "group-turn",
+      "label": "Подраздел «Ход и очередь»",
+      "description": "Выключает сразу кольцо хода, путь за ход и напоминание. Их настройки сохраняются.",
       "type": "boolean",
       "default": true,
       "scope": "world",
@@ -259,6 +277,24 @@
       "playerReadable": true
     },
     {
+      "key": "group-fighters",
+      "label": "Подраздел «Участники»",
+      "description": "Выключает сразу отряд монстров, сбор в бой и уборку выбывших. Их настройки сохраняются.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "squad",
+      "label": "Отряд монстров",
+      "description": "ПКМ по существу в списке ставит на карту сразу несколько копий.",
+      "type": "boolean",
+      "default": true,
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
       "key": "add-selected",
       "label": "Сбор в бой",
       "description": "Клавиша B или ПКМ по токену добавляет выделенных в бой.",
@@ -285,6 +321,15 @@
         { "value": "scene", "label": "Из боя и со сцены" },
         { "value": "combat", "label": "Только из боя" }
       ],
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "group-scene",
+      "label": "Подраздел «На сцене»",
+      "description": "Выключает сразу босс-бар, пятна крови и призраков врагов. Их настройки сохраняются.",
+      "type": "boolean",
+      "default": true,
       "scope": "world",
       "playerReadable": true
     },

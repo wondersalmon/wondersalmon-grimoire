@@ -2,7 +2,6 @@
 const props = defineProps<{
   label: string;
   value: boolean;
-  isDisabled?: boolean;
   save: (value: boolean) => Promise<boolean>;
 }>();
 
@@ -19,7 +18,6 @@ async function change(event: Event): Promise<void> {
     role="switch"
     class="qol-switch"
     :aria-label="label"
-    :disabled="isDisabled"
     :checked="value"
     @change="change"
   />
@@ -57,9 +55,5 @@ async function change(event: Event): Promise<void> {
 
 .qol-switch:checked::before {
   transform: translateX(16px);
-}
-
-.qol-switch:disabled {
-  cursor: default;
 }
 </style>

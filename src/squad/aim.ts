@@ -1,0 +1,55 @@
+import { type Box, findPlaces } from '../gather/places';
+import type { CanvasGrid, Point } from '../shared/vttg';
+
+/** Ширина клетки. В `gridSettings` сцены, созданной модулем, она не совпадает с настоящей. */
+export function getCellSize(grid: CanvasGrid, { x, y }: Point): number {
+  const xs = grid.cellPolygon(grid.cellAtPoint(x, y)).map((corner) => corner.x);
+  return Math.max(...xs) - Math.min(...xs);
+}
+
+/**
+ * Разброс для каждой клетки вокруг щелчка. Он один на всё прицеливание, иначе отряд
+ * перестраивался бы под мышью.
+ */
+export function createScatter(): (count: number) => (column: number, row: number) => number {
+  const shares = new Map<string, number>();
+  return (count) => {
+    const spread = Math.sqrt(count) * 0.9 + 0.6;
+    return (column, row) => {
+      const key = `${column}/${row}`;
+      const share = shares.get(key) ?? Math.random();
+      shares.set(key, share);
+      return share * spread;
+    };
+  };
+}
+
+/** Места отряда врассыпную: ближние к точке клетки чаще, но не подряд. */
+export function planSquad(options: {
+  point: Point;
+  grid: CanvasGrid;
+  count: number;
+  /** Сторона токена в клетках. Мелкие всё равно занимают клетку целиком. */
+  scale: number;
+  scatter: ReturnType<typeof createScatter>;
+  taken: readonly Box[];
+  bounds: { width: number; height: number };
+}): Box[] {
+  const { point, grid, count, scale, scatter, taken, bounds } = options;
+  const cellSize = getCellSize(grid, point);
+  const span = Math.max(1, Math.ceil(scale));
+  const toCellCenter = ({ x, y }: Point) => grid.cellCenter(grid.cellAtPoint(x, y));
+  const jitter = scatter(count);
+  return findPlaces({
+    // От центра клетки: пока мышь внутри неё, отряд стоит на месте.
+    point: toCellCenter(point),
+    sizes: Array.from({ length: count }, () => span * cellSize),
+    taken,
+    cellSize,
+    bounds,
+    toCellCenter,
+    jitter: (column, row) => jitter(column, row) * cellSize * span,
+  }).filter((place) => place !== null);
+}
+
+export const toCenter = ({ x, y, size }: Box): Point => ({ x: x + size / 2, y: y + size / 2 });

@@ -15,6 +15,7 @@ import { randomPick } from './random-pick';
 import { readyCheck } from './ready-check';
 import { reminder } from './reminder';
 import { removeDefeated } from './remove-defeated';
+import { squad } from './squad';
 import { title } from './title';
 import TitleSample from './title/TitleSample.vue';
 import { tongues } from './tongues';
@@ -39,12 +40,19 @@ export interface FeatureEntry {
   sample?: Component<{ values: SettingValues }>;
 }
 
-export interface Section {
-  /** Ключ общего переключателя в module.json. */
+/** Подраздел с общим переключателем. */
+export interface Group {
+  /** Ключ переключателя в module.json. */
   key: string;
   title: string;
-  about: string;
-  groups: ReadonlyArray<{ title: string; entries: readonly FeatureEntry[] }>;
+  entries: readonly FeatureEntry[];
+}
+
+/** Вкладка окна настроек. */
+export interface Section {
+  key: string;
+  title: string;
+  groups: readonly Group[];
 }
 
 /** Все функции модуля. Порядок здесь — порядок запуска и порядок в окне настроек. */
@@ -52,10 +60,10 @@ export const sections: readonly Section[] = [
   {
     key: 'table',
     title: 'Бытовая магия',
-    about: 'Чат, токены и перерыв',
     groups: [
       {
-        title: 'Чат',
+        key: 'group-everyone',
+        title: 'Всем за столом',
         entries: [
           {
             feature: title,
@@ -67,15 +75,27 @@ export const sections: readonly Section[] = [
           },
           {
             feature: poll,
-            calls: ['/голос', '/vote'],
+            calls: ['/выбор', '/vote'],
             about: 'Вопрос с кнопками у всех, итог — в чат.',
-            hint: 'Собака отделяет вопрос, звёздочка — варианты: /голос У моста: кого видит дозор? @ *Тролль *Великан *Дракон. Без вариантов будут «Да» и «Нет».',
+            hint: 'Собака отделяет вопрос, звёздочка — варианты: /выбор У моста: кого видит дозор? @ *Тролль *Великан *Дракон. Без вариантов будут «Да» и «Нет».',
           },
+          {
+            feature: readyCheck,
+            calls: ['Кнопка с чашкой'],
+            about: 'Пауза всего мира и отметки, кто отошёл.',
+            hint: 'Можно запустить отсчёт на 5, 10 или 15 минут. С концом перерыва пауза снимается.',
+          },
+        ],
+      },
+      {
+        key: 'group-chat',
+        title: 'Чат',
+        entries: [
           {
             feature: tongues,
             calls: ['/язык', '/lang'],
             about: 'Речь понимают только те, кто знает язык.',
-            hint: 'Язык выбирают у поля чата. Остальные видят руны. Языки персонажей модуль берёт у игровой системы.',
+            hint: 'Язык выбирают значком у поля чата. Остальные видят случайные руны, по повторам их не разгадать. Языки персонажей модуль берёт у игровой системы.',
             fields: ['languages'],
           },
           {
@@ -87,6 +107,7 @@ export const sections: readonly Section[] = [
         ],
       },
       {
+        key: 'group-tokens',
         title: 'Токены',
         entries: [
           {
@@ -109,25 +130,14 @@ export const sections: readonly Section[] = [
           },
         ],
       },
-      {
-        title: 'Игроки',
-        entries: [
-          {
-            feature: readyCheck,
-            calls: ['Кнопка с чашкой'],
-            about: 'Пауза всего мира и отметки, кто отошёл.',
-            hint: 'Можно запустить отсчёт на 5, 10 или 15 минут. С концом перерыва пауза снимается.',
-          },
-        ],
-      },
     ],
   },
   {
     key: 'combat',
     title: 'Боевая магия',
-    about: 'Подсказки и быстрые действия в бою',
     groups: [
       {
+        key: 'group-turn',
         title: 'Ход и очередь',
         entries: [
           {
@@ -153,8 +163,15 @@ export const sections: readonly Section[] = [
         ],
       },
       {
+        key: 'group-fighters',
         title: 'Участники',
         entries: [
+          {
+            feature: squad,
+            calls: ['ПКМ по существу'],
+            about: 'Ставит на карту сразу несколько копий.',
+            hint: 'В списке «Существа» нажмите «Поставить отряд» и щёлкните по карте. Копии встанут врассыпную, у каждой свой номер, а хиты бросаются по формуле из листа. Отряд можно скрыть от игроков и сразу добавить в бой.',
+          },
           {
             feature: addSelected,
             calls: ['B', 'ПКМ по токену'],
@@ -171,6 +188,7 @@ export const sections: readonly Section[] = [
         ],
       },
       {
+        key: 'group-scene',
         title: 'На сцене',
         entries: [
           {
@@ -202,5 +220,4 @@ export const sections: readonly Section[] = [
 export const listEntries = ({ groups }: Section): readonly FeatureEntry[] =>
   groups.flatMap(({ entries }) => entries);
 
-export const listFeatures = (section: Section): readonly Feature[] =>
-  listEntries(section).map(({ feature }) => feature);
+export const listGroups = (): readonly Group[] => sections.flatMap(({ groups }) => groups);

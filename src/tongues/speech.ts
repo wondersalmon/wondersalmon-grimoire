@@ -11,6 +11,7 @@ import { createKnowledge, type Spoken } from './knowledge';
 import LanguagePicker from './LanguagePicker.vue';
 import { createListeners } from './listeners';
 import { trackSpeaker } from './speaker';
+import '../shared/overlay.css';
 import './tongueMark.css';
 
 const SLOT = 'chat:composer-actions';
@@ -18,6 +19,8 @@ const COMMAND = 'язык';
 const MENU_ITEM = 'languages';
 const NO_LANGUAGES = 'Языков не знает';
 const UNKNOWN_LANGUAGE = 'Тот, за кого вы говорите, не знает выбранный язык';
+/** Сколько недавних языков держать под рукой. */
+const RECENT_COUNT = 3;
 const WILL_BE_OPEN = 'Отправите ещё раз — прочитают все';
 
 /**
@@ -39,12 +42,13 @@ export const startTongues = (api: ModuleApi): (() => void) =>
     onStop(listeners.stop);
 
     const selectedId = shallowRef<string | null>(null);
+    const recentIds = shallowRef<readonly string[]>([]);
     /** Язык сбросили за человека, и он ещё не подтвердил, что говорит открыто. */
     let isResetUnconfirmed = false;
     onStop(() => {
-      // Функцию или весь раздел выключили посреди разговора: человек думает, что говорит тайно.
+      // Функцию или весь подраздел выключили посреди разговора: человек думает, что говорит тайно.
       if (!selectedId.value && !isResetUnconfirmed) return;
-      if (isFeatureEnabled(api, 'table', 'tongues')) return;
+      if (isFeatureEnabled(api, 'group-chat', 'tongues')) return;
       api.notifications.warning('Дальше — обычная речь', 'Мастер выключил языки');
     });
     const speaker = trackSpeaker(api, () => {
@@ -76,7 +80,10 @@ export const startTongues = (api: ModuleApi): (() => void) =>
     function select(languageId: string | null): void {
       selectedId.value = languageId;
       isResetUnconfirmed = false;
-      if (languageId) listeners.refresh();
+      if (!languageId) return;
+      const others = recentIds.value.filter((id) => id !== languageId);
+      recentIds.value = [languageId, ...others].slice(0, RECENT_COUNT);
+      listeners.refresh();
     }
 
     let restoreTimer: ReturnType<typeof setTimeout> | undefined;
@@ -126,7 +133,7 @@ export const startTongues = (api: ModuleApi): (() => void) =>
         content: `${content} ${mark(language.label)}`,
         restrictedContent: {
           userIds: listeners.whoKnows(language.id),
-          fallbackContent: `${garble(content, language.id)} ${mark('Незнакомый язык')}`,
+          fallbackContent: `${garble(content)} ${mark('Незнакомый язык')}`,
         },
       };
     }
@@ -169,6 +176,7 @@ export const startTongues = (api: ModuleApi): (() => void) =>
             languages: spoken.value.languages,
             hint: describeEmpty(),
             selectedId: selectedId.value,
+            recentIds: recentIds.value,
             isDisabled,
             onOpen: refresh,
             onPick: select,

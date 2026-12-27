@@ -1,13 +1,14 @@
 import { runFeatures } from './shared/featureRunner';
-import { listFeatures, sections } from './sections';
+import { listGroups, sections } from './sections';
 import { showSettings } from './settings';
 
 VTTModules.register('wondersalmon-grimoire', (api) => {
-  runFeatures(
-    api,
-    sections.map((section) => ({ key: section.key, features: listFeatures(section) })),
-  );
+  const groups = listGroups().map(({ key, entries }) => ({
+    key,
+    features: entries.map(({ feature }) => feature),
+  }));
+  runFeatures(api, groups);
   api.onDispose(showSettings(api, sections));
-  const count = sections.flatMap(listFeatures).length;
+  const count = groups.flatMap(({ features }) => features).length;
   console.info(`[${api.moduleId}] Модуль загружен, функций: ${count}`);
 });

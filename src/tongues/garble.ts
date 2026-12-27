@@ -1,55 +1,36 @@
 /** Руны есть в шрифтах Windows, macOS, Android и iOS. */
 const RUNES = [...'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛊᛒᛖᛗᛚᛜᛞᚣᚸᛄᛝᛢᛤᛥ'];
-/** У каждого языка свой алфавит: столько рун он выбирает из общих. */
-const ALPHABET_SIZE = 14;
-/** Предел запасного текста у VTTG — 10 000 символов. */
+/** Предел запасного текста у VTTG — 10 000 символов, ещё нужно место для пометки языка. */
 const MAX_LENGTH = 9000;
+/** Короче не бывает, иначе «да» отличалось бы от «нет». */
+const MIN_RUNES = 4;
+const LONGEST_WORD = 9;
 
-function hash(text: string): number {
-  let value = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    value = Math.imul(value ^ text.charCodeAt(index), 16777619);
-  }
-  return value >>> 0;
-}
+/** Целое от `from` до `to` включительно. */
+const between = (from: number, to: number): number =>
+  from + Math.floor(Math.random() * (to - from + 1));
 
-/** Псевдослучайные числа (mulberry32): одинаковое зерно даёт одинаковый ряд. */
-function createRandom(seed: number): (limit: number) => number {
-  let state = seed;
-  return (limit) => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = Math.imul(state ^ (state >>> 15), state | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) % limit;
-  };
-}
-
-function pick(from: readonly string[], count: number, random: (limit: number) => number) {
-  const left = [...from];
-  return Array.from({ length: count }, () => left.splice(random(left.length), 1)[0]!);
-}
-
-function readText(html: string): string {
-  const { body } = new DOMParser().parseFromString(html, 'text/html');
-  body.querySelectorAll('br, p, div, li').forEach((element) => element.append(' '));
-  return body.textContent;
-}
+const readText = (html: string): string =>
+  new DOMParser().parseFromString(html, 'text/html').body.textContent.trim();
 
 /**
- * Превращает речь в руны: слова и эмодзи той же длины, знаки препинания на месте.
- * Одно и то же слово на одном языке пишется одинаково.
+ * Заменяет речь случайными рунами. От настоящего текста остаются только примерная длина
+ * и вопрос или восклицание в конце: их слышно и на чужом языке. Одна и та же фраза каждый
+ * раз выглядит по-новому, поэтому ни буквы, ни слова по рунам не восстановить.
  */
-export function garble(html: string, languageId: string): string {
-  const alphabet = pick(RUNES, ALPHABET_SIZE, createRandom(hash(languageId)));
+export function garble(html: string): string {
+  const text = readText(html);
+  const size = text.match(/[\p{L}\p{N}\p{Extended_Pictographic}]/gu)?.length ?? 0;
+  if (size === 0) return '…';
 
-  const speech = readText(html)
-    .slice(0, MAX_LENGTH)
-    .replace(/[\p{L}\p{N}\p{M}\p{S}\u200d]+/gu, (word) => {
-      const random = createRandom(hash(`${languageId}/${word.toLowerCase()}`));
-      return Array.from(word, () => alphabet[random(alphabet.length)]!).join('');
-    })
-    .replace(/&/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return speech || '…';
+  let left = Math.max(MIN_RUNES, Math.round(size * (0.7 + Math.random() * 0.6))) + between(0, 3);
+  let speech = '';
+  while (left > 0 && speech.length < MAX_LENGTH - LONGEST_WORD - 3) {
+    if (speech) speech += Math.random() < 0.15 ? ', ' : ' ';
+    const length = Math.min(left, between(1, LONGEST_WORD));
+    for (let index = 0; index < length; index += 1) speech += RUNES[between(0, RUNES.length - 1)]!;
+    left -= length;
+  }
+  const tone = /[!?]/.exec(text.slice(-1))?.[0];
+  return speech + (tone ?? '.');
 }

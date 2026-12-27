@@ -1,6 +1,7 @@
 import { type Component, reactive, shallowReactive, shallowRef } from 'vue';
 
 import type {
+  CanvasGrid,
   CanvasLayerContext,
   GridSettings,
   ChatMessage,
@@ -28,12 +29,30 @@ type Decoration = Parameters<ModuleApi['canvas']['registerTokenDecoration']>[0];
 type Layer = Parameters<ModuleApi['canvas']['registerLayer']>[0];
 /** Контекст у каждого меню свой, поэтому тест передаёт любой. */
 type AnyMenuItem = MenuItem<string, any>;
+type Tool = Parameters<ModuleApi['canvas']['registerTool']>[0];
 type Place = Omit<SceneToken, 'id'>;
 type Command = Parameters<ModuleApi['chat']['registerCommand']>[0];
 type MessageAction = Parameters<ModuleApi['chat']['registerMessageAction']>[0];
 type Binding = Parameters<ModuleApi['keybindings']['register']>[0];
 
 export const USER_ID = 'me';
+
+/** Квадратная сетка с клеткой 50 пикселей. */
+export function createGrid(settings?: GridSettings): CanvasGrid {
+  const centerOf = (cell: unknown) => {
+    const { column, row } = cell as { column: number; row: number };
+    return { x: column * 50 + 25, y: row * 50 + 25 };
+  };
+  return {
+    settings,
+    cellAtPoint: (x, y) => ({ column: Math.floor(x / 50), row: Math.floor(y / 50) }),
+    cellCenter: centerOf,
+    cellPolygon: (cell) => {
+      const { x, y } = centerOf(cell);
+      return [[-25, -25], [25, -25], [25, 25], [-25, 25]].map(([dx, dy]) => ({ x: x + dx!, y: y + dy! }));
+    },
+  };
+}
 
 /** Рисунок Pixi, который только помнит, что в нём нарисовали. */
 export class FakeGraphics implements PixiGraphics {
@@ -105,6 +124,8 @@ export function createApi(
   const displays = new Map<string, Component>();
   const decorations = new Map<string, Decoration>();
   const layers = new Map<string, Layer>();
+  const tools = new Map<string, Tool>();
+  let copyCount = 0;
   const walls: Array<NonNullable<Scene['drawings']>[number]> = [];
   const menu = new Map<string, AnyMenuItem>();
   const tokenData = new Map<string, unknown>();
@@ -237,6 +258,17 @@ export function createApi(
       unregisterTokenDisplay: (id) => void displays.delete(id),
       registerTokenDecoration: (decoration) => void decorations.set(decoration.id, decoration),
       unregisterTokenDecoration: (id) => void decorations.delete(id),
+      registerTool: (tool) => {
+        tools.set(tool.id, tool);
+        return `module:${moduleId}:${tool.id}`;
+      },
+      // Снятый инструмент закрывается, как и в VTTG.
+      unregisterTool: (id) => {
+        const tool = tools.get(id);
+        tools.delete(id);
+        tool?.onDeactivate?.();
+      },
+      activateTool: (id) => void calls.push(['canvas.activateTool', id]),
     },
     notifications: { info: note, warning: note, error: note, success: note },
     keybindings: {
@@ -262,6 +294,7 @@ export function createApi(
       add: (ids) => void calls.push(['combat.add', ids]),
       remove: (id) => void calls.push(['combat.remove', id]),
       setInitiative: (id, total) => void calls.push(['combat.setInitiative', id, total]),
+      roll: (id) => void calls.push(['combat.roll', id]),
     },
     tokens: {
       move: (...args) => {
@@ -286,7 +319,14 @@ export function createApi(
         });
       },
       remove: (...args) => void calls.push(['tokens.remove', ...args]),
+      placeCopy: async (...args) => {
+        calls.push(['tokens.placeCopy', ...args]);
+        copyCount += 1;
+        return { tokenId: `token-${copyCount}`, creatureId: `copy-${copyCount}` };
+      },
     },
+    creatures: { update: (...args) => void calls.push(['creatures.update', ...args]) },
+    dice: { parseAndRoll: () => ({ total: 7 }) },
     chat: {
       sendMessage: (content, type, _roll, _card, options) => {
         const id = `message-${messages.length + 1}`;
@@ -355,6 +395,7 @@ export function createApi(
     displays,
     decorations,
     layers,
+    tools,
     hooks,
     floors,
     menu,
@@ -408,14 +449,7 @@ export function createApi(
         pixi: { Graphics: FakeGraphics, Text: FakeText },
         scene: { id: 'scene' },
         floorId,
-        grid: {
-          settings,
-          cellAtPoint: (x, y) => ({ column: Math.floor(x / 50), row: Math.floor(y / 50) }),
-          cellCenter: (cell) => {
-            const { column, row } = cell as { column: number; row: number };
-            return { x: column * 50 + 25, y: row * 50 + 25 };
-          },
-        },
+        grid: createGrid(settings),
         getViewedFloor: () => ({ id: viewedFloor }),
         onFloorChange: (listener) => void floorListeners.add(listener),
       };

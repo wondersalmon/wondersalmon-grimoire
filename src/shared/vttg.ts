@@ -297,6 +297,28 @@ export interface GridSettings {
   units?: string;
 }
 
+export interface CanvasGrid {
+  settings?: GridSettings;
+  /** Клетка в точке мира. Что внутри, знает только VTTG. */
+  cellAtPoint(x: number, y: number): unknown;
+  cellCenter(cell: unknown): Point;
+  /** Углы клетки. */
+  cellPolygon(cell: unknown): readonly Point[];
+}
+
+/** Указатель над картой, координаты — пиксели мира. */
+export interface ToolPointer {
+  worldX: number;
+  worldY: number;
+  /** 0 — левая кнопка или касание. */
+  button: number;
+}
+
+export interface ToolContext {
+  grid: CanvasGrid;
+  getViewedFloorId(): string;
+}
+
 export interface CanvasLayerContext {
   container: { addChild(child: PixiGraphics | PixiText): unknown };
   pixi: {
@@ -306,12 +328,7 @@ export interface CanvasLayerContext {
   scene: { readonly id: string };
   /** Этаж слоя `per-floor`, у остальных `null`. */
   floorId: string | null;
-  grid: {
-    settings?: GridSettings;
-    /** Клетка в точке мира. Что внутри, знает только VTTG. */
-    cellAtPoint(x: number, y: number): unknown;
-    cellCenter(cell: unknown): Point;
-  };
+  grid: CanvasGrid;
   /** Этаж на экране. У одноэтажной сцены — базовый. */
   getViewedFloor(): { id: string };
   onFloorChange(callback: () => void): void;
@@ -451,6 +468,21 @@ export interface ModuleApi {
       update?(context: TokenDecorationContext): void;
     }): void;
     unregisterTokenDecoration(decorationId: string): void;
+    /** Режим работы мышью. Кнопка встаёт в левую панель. */
+    registerTool(tool: {
+      id: string;
+      label: string;
+      icon: string;
+      hint?: string;
+      gmOnly?: boolean;
+      cursor?: string;
+      onPointerDown?(pointer: ToolPointer, context: ToolContext): void;
+      onPointerMove?(pointer: ToolPointer, context: ToolContext): void;
+      /** Выбран другой инструмент, нажат Escape или закрыта сцена. */
+      onDeactivate?(): void;
+    }): string;
+    unregisterTool(toolId: string): void;
+    activateTool(toolId: string): void;
   };
   /** Разрешение `notifications`. */
   notifications: Record<
@@ -480,6 +512,8 @@ export interface ModuleApi {
     remove(entityId: string): void;
     /** Целое от −99 до 999. */
     setInitiative(entityId: string, total: number): void;
+    /** Бросок с модификаторами из листа. Попадает в чат. */
+    roll(entityId: string): void;
   };
   /** Разрешение `token-write`. Работает только на открытой сцене. */
   tokens: {
@@ -492,6 +526,27 @@ export interface ModuleApi {
     ): void;
     /** Существо остаётся в мире. Ctrl+Z такое удаление не отменяет. */
     remove(sceneId: string, tokenId: string): void;
+    /** Ставит самостоятельную копию существа. Координаты — центр токена, только мастер. */
+    placeCopy(
+      sceneId: string,
+      input: Point & {
+        creatureId: string;
+        /** Хиты копии, и текущие, и наибольшие. */
+        resourceOverride?: number;
+        hidden?: boolean;
+        snap?: boolean;
+        floorId?: string;
+      },
+    ): Promise<{ tokenId: string; creatureId: string }>;
+  };
+  /** Разрешение `creature-write`, только мастер. */
+  creatures: {
+    /** `token` в правке заменил бы его целиком. */
+    update(creatureId: string, patch: { name: string }): void;
+  };
+  dice: {
+    /** Бросок без записи в чат. */
+    parseAndRoll(formula: string): { total: number } | null;
   };
   chat: {
     /** `null` — отправка не состоялась. */

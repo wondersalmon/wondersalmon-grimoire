@@ -44,7 +44,7 @@ await build({
   },
 });
 
-await copyFile(join(root, 'module.json'), join(output, 'module.json'));
+for (const file of ['module.json', 'LICENSE']) await copyFile(join(root, file), join(output, file));
 
 const declared = [client.entry, ...(client.styles ?? [])];
 const missing = declared.filter((file) => !existsSync(join(output, file)));

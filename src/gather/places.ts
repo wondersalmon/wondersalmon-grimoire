@@ -26,23 +26,26 @@ export function findPlaces(options: {
   bounds: { width: number; height: number };
   /** Центр клетки, в которую попала точка. */
   toCellCenter(point: Point): Point;
+  /** Сколько пикселей добавить к расстоянию до клетки, чтобы места легли не строем. */
+  jitter?(column: number, row: number): number;
 }): Array<Box | null> {
-  const { point, sizes, cellSize, bounds, toCellCenter } = options;
+  const { point, sizes, cellSize, bounds, toCellCenter, jitter } = options;
   const taken = [...options.taken];
   const largest = Math.max(cellSize, ...sizes);
   // Квадрат с запасом: в него помещается вся группа, даже если половина занята.
   const reach = Math.ceil(Math.sqrt(sizes.length * 4)) * Math.ceil(largest / cellSize) + 2;
 
-  const cells = new Map<string, Point>();
+  const cells = new Map<string, Point & { rank: number }>();
   for (let row = -reach; row <= reach; row += 1) {
     for (let column = -reach; column <= reach; column += 1) {
       const near = { x: point.x + column * cellSize, y: point.y + row * cellSize };
       const center = toCellCenter(near);
-      cells.set(`${center.x}/${center.y}`, center);
+      const distance = Math.hypot(center.x - point.x, center.y - point.y);
+      const rank = distance + (jitter?.(column, row) ?? 0);
+      cells.set(`${center.x}/${center.y}`, { ...center, rank });
     }
   }
-  const distance = ({ x, y }: Point) => Math.hypot(x - point.x, y - point.y);
-  const nearest = [...cells.values()].sort((a, b) => distance(a) - distance(b));
+  const nearest = [...cells.values()].sort((a, b) => a.rank - b.rank);
 
   return sizes.map((size) => {
     for (const { x, y } of nearest) {

@@ -33,7 +33,7 @@ export default (table) =>
     for (const [who, user] of both) await eventually(`титр убран, ${who}`, () => count(user, '.qol-title'), (it) => it === 0);
 
     // Голосование
-    await gm.say('/голос Куда идём? @ *Лес *Город');
+    await gm.say('/выбор Куда идём? @ *Лес *Город');
     await eventually('у игрока панель голосования', () => textOf(player, '.qol-poll'), (it) => it?.includes('Куда идём?'));
     await player.press('Лес');
     await eventually('мастер видит голос', () => textOf(gm, '.qol-poll'), (it) => it?.includes('Голосов: 1'));
@@ -57,6 +57,19 @@ export default (table) =>
     await eventually('подсказывает, чего не хватает', hint, (it) => it?.startsWith('*Вариант\n'));
     await gm.eval(`document.execCommand('selectAll'), document.execCommand('delete')`);
     await eventually('на пустом поле подсказки нет', hint, (it) => it === null);
+
+    // Языки: выбор у поля чата, у игрока руны
+    await gm.press('На каком языке говорить');
+    await eventually('список языков открыт', () => count(gm, '.tongues-list'), (it) => it === 1);
+    await gm.type('эльф');
+    await gm.key('Enter');
+    await eventually('язык подписан над полем', () => textOf(gm, '.tongues__current'), (it) => it === 'Язык: Эльфийский');
+    await gm.say('Встретимся у старой мельницы!');
+    await eventually('мастер видит свою речь', () => shows(gm, 'старой мельницы'), Boolean);
+    await eventually('у игрока руны', () => shows(player, 'Незнакомый язык'), Boolean);
+    check('настоящего текста у игрока нет', !(await shows(player, 'мельницы')));
+    await gm.press('Вернуться к обычной речи');
+    await eventually('обычная речь вернулась', () => count(gm, '.tongues__badge'), (it) => it === 0);
 
     // Перерыв
     await setPaused(gm, false);

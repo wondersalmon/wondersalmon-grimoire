@@ -45,21 +45,131 @@ function setup({ isGM = false, settings = {} as Record<string, SettingValue>, ow
 }
 
 describe('руны вместо речи', () => {
-  it('сохраняет длину слов и знаки, но не сами слова', () => {
-    const speech = garble('Встречаемся у мельницы, в 9!', 'elvish');
-    expect(speech).toMatch(/^[ᚠ-ᛥ]{11} [ᚠ-ᛥ] [ᚠ-ᛥ]{8}, [ᚠ-ᛥ] [ᚠ-ᛥ]!$/);
+  const RUNES_ONLY = /^[ᚠ-ᛥ]+(,? [ᚠ-ᛥ]+)*[.!?]$/;
+  const countRunes = (speech: string) => speech.match(/[ᚠ-ᛥ]/g)!.length;
+
+  it('оставляет только руны, а тон в конце сохраняет', () => {
+    expect(garble('Встречаемся у мельницы, в 9!')).toMatch(RUNES_ONLY);
+    expect(garble('Встречаемся у мельницы, в 9!')).toMatch(/!$/);
+    expect(garble('Придёшь?')).toMatch(/\?$/);
+    expect(garble('Приду')).toMatch(/\.$/);
   });
 
-  it('повторяется на одном языке и отличается на другом', () => {
-    expect(garble('старая мельница', 'elvish')).toBe(garble('старая мельница', 'elvish'));
-    expect(garble('старая мельница', 'elvish')).not.toBe(garble('старая мельница', 'dwarvish'));
+  it('одну и ту же фразу каждый раз пишет по-новому', () => {
+    const versions = Array.from({ length: 20 }, () => garble('старая мельница у старой дороги'));
+    expect(new Set(versions).size).toBe(20);
+    const wordCounts = versions.map((speech) => speech.split(' ').length);
+    expect(new Set(wordCounts).size).toBeGreaterThan(1);
+  });
+
+  it('повтор в речи не виден в рунах', () => {
+    const words = garble('мельница '.repeat(40)).split(/[ ,.]+/).filter(({ length }) => length > 4);
+    expect(new Set(words).size).toBe(words.length);
+  });
+
+  it('длина похожа на настоящую, но «да» не отличить от «нет»', () => {
+    const long = countRunes(garble('а'.repeat(200)));
+    expect(long).toBeGreaterThanOrEqual(140);
+    expect(long).toBeLessThanOrEqual(263);
+    for (const word of ['Да', 'Нет']) {
+      expect(countRunes(garble(word))).toBeGreaterThanOrEqual(4);
+      expect(countRunes(garble(word))).toBeLessThanOrEqual(7);
+    }
+  });
+
+  it('помещается в предел VTTG', () => {
+    expect(garble('а'.repeat(20000)).length).toBeLessThanOrEqual(9000);
   });
 
   it('не пропускает настоящий текст через разметку', () => {
-    const speech = garble('<p title="Мельница">Иди <b>туда</b></p><img alt="Мельница">', 'elvish');
-    expect(speech).not.toMatch(/Мельница|туда|[<>]/);
-    expect(garble('<img alt="Мельница">', 'elvish')).toBe('…');
-    expect(garble('Там 🔥👨‍👩‍👧❤️!', 'elvish')).toMatch(/^[ᚠ-ᛥ]+ [ᚠ-ᛥ]+!$/u);
+    expect(garble('<p title="Мельница">Иди <b>туда</b></p><img alt="Мельница">')).toMatch(RUNES_ONLY);
+    expect(garble('<img alt="Мельница">')).toBe('…');
+    expect(garble('?!')).toBe('…');
+    expect(garble('Там 🔥👨‍👩‍👧❤️!')).toMatch(RUNES_ONLY);
+  });
+});
+
+/** Всё, что написано в открытом списке языков. */
+const listOptions = (): string[] =>
+  [...document.querySelectorAll('.tongues-list__scroll > *')].map((it) => it.textContent.trim());
+
+describe('выбор языка у поля чата', () => {
+  const languages = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({ id: `id-${index}`, label: `Язык ${index}` }));
+
+  async function open(count: number) {
+    const { slots, ...fake } = setup({ isGM: true });
+    fake.languages.all = languages(count);
+    const picker = mount(slots.get('chat:composer-actions')!, { attachTo: document.body });
+    const toggle = picker.get('.tongues__toggle');
+    await toggle.trigger('click');
+    const press = async (label: string) => {
+      const items = [...document.querySelectorAll<HTMLElement>('.tongues-list__item')];
+      items.find((it) => it.textContent.trim() === label)!.click();
+      await nextTick();
+    };
+    const type = async (text: string) => {
+      const input = document.querySelector<HTMLInputElement>('.tongues-list__search')!;
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      await nextTick();
+      return input;
+    };
+    const isOpen = () => document.querySelector('.tongues-list') !== null;
+    return { ...fake, picker, toggle, press, type, isOpen };
+  }
+  afterEach(() => document.body.replaceChildren());
+
+  it('короткий список показывает целиком, без поиска', async () => {
+    const { picker, press, send, isOpen } = await open(3);
+    expect(document.querySelector('.tongues-list__search')).toBeNull();
+    expect(listOptions()).toEqual(['Обычная речь', 'Язык 0', 'Язык 1', 'Язык 2']);
+    await press('Язык 1');
+    expect(isOpen()).toBe(false);
+    expect(picker.get('.tongues__current').text()).toBe('Язык: Язык 1');
+    expect((send(typed('Тайна')) as OutgoingMessage).content).toContain('Язык 1');
+    await picker.get('.tongues__reset').trigger('click');
+    expect(picker.find('.tongues__badge').exists()).toBe(false);
+    expect(send(typed('Привет'))).toBeUndefined();
+    picker.unmount();
+  });
+
+  it('в длинном есть недавние и поиск, Enter берёт первый найденный', async () => {
+    const { picker, toggle, press, type, isOpen } = await open(12);
+    for (const label of ['Язык 1', 'Язык 2', 'Язык 3', 'Язык 4']) {
+      await press(label);
+      await toggle.trigger('click');
+    }
+    expect(listOptions().slice(0, 6)).toEqual(
+      ['Обычная речь', 'Недавние', 'Язык 4', 'Язык 3', 'Язык 2', 'Все'],
+    );
+    await type('нет такого');
+    expect(listOptions()).toEqual(['Такого языка нет']);
+    const input = await type('ЯЗЫК 11');
+    expect(listOptions()).toEqual(['Язык 11']);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await nextTick();
+    expect(isOpen()).toBe(false);
+    expect(picker.get('.tongues__current').text()).toBe('Язык: Язык 11');
+    picker.unmount();
+  });
+
+  it('закрывается по Escape и по щелчку мимо, язык не меняет', async () => {
+    const { picker, toggle, isOpen } = await open(3);
+    // Фокус мог уйти из списка, а до сцены Escape дойти не должен.
+    const reachScene = vi.fn();
+    document.body.addEventListener('keydown', reachScene);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.body.removeEventListener('keydown', reachScene);
+    expect(reachScene).not.toHaveBeenCalled();
+    await nextTick();
+    expect(isOpen()).toBe(false);
+    await toggle.trigger('click');
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await nextTick();
+    expect(isOpen()).toBe(false);
+    expect(picker.find('.tongues__badge').exists()).toBe(false);
+    picker.unmount();
   });
 });
 
@@ -187,8 +297,9 @@ describe('языки', () => {
     const { entities, slots, emit, speak } = setup();
     entities.find(({ id }) => id === 'ranger')!.ownerIds = [USER_ID];
     emit('actor:updated', entities[0]!);
-    const picker = mount(slots.get('chat:composer-actions')!);
-    const options = () => picker.findAll('option').map((option) => option.text());
+    const picker = mount(slots.get('chat:composer-actions')!, { attachTo: document.body });
+    const options = () => listOptions();
+    await picker.get('.tongues__toggle').trigger('click');
     expect(options()).toEqual(['Обычная речь', 'Щёлкните по токену персонажа, за которого говорите']);
     expect(speak('эльф')).toMatch(/^Щёлкните/);
     emit('render:actor-sheet', 'ranger');
@@ -227,8 +338,8 @@ describe('языки', () => {
 
   it.each([
     ['функцию выключили', { tongues: false }, 1],
-    ['выключили весь раздел', { table: false, tongues: true }, 1],
-    ['участник вышел из мира', { table: true, tongues: true }, 0],
+    ['выключили весь подраздел', { 'group-chat': false, tongues: true }, 1],
+    ['участник вышел из мира', { 'group-chat': true, tongues: true }, 0],
   ])('предупреждает о выбранном языке, только если функцию выключил мастер: %s', (_, settings, count) => {
     const { speak, notices } = setup({ settings });
     speak('эльф');
@@ -356,16 +467,6 @@ describe('языки', () => {
     expect(send(typed('У мельницы'))).toBe(false);
     expect(notices).toEqual([expect.stringContaining('Отправите ещё раз — прочитают все')]);
     expect(send(typed('Привет'))).toBeUndefined();
-  });
-
-  it('список у поля ввода выбирает язык', async () => {
-    const { slots, send } = setup();
-    const picker = mount(slots.get('chat:composer-actions')!);
-    const options = picker.findAll('option').map((option) => option.text());
-    expect(options).toEqual(['Обычная речь', 'Общий', 'Эльфийский']);
-    await picker.get('select').setValue('elvish');
-    expect(send(typed('Привет'))).toMatchObject({ content: 'Привет <em><em><em>Эльфийский</em></em></em>' });
-    picker.unmount();
   });
 
   it('вместе с функцией закрывает окно языков персонажа', async () => {

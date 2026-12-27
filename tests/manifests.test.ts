@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { bossLook } from '../src/boss-bar/look';
 import { REMOVE_FROM } from '../src/remove-defeated';
-import { listEntries, sections } from '../src/sections';
+import { listEntries, listGroups, sections } from '../src/sections';
 import { titleLook } from '../src/title/look';
 import { ringLook } from '../src/turn-ring/look';
 
@@ -68,9 +68,9 @@ describe('настройки «Гримуара мастера»', () => {
   /** Модуль хранит в них данные, в окне настроек их нет. */
   const SERVICE_KEYS = ['listeners', 'my-reminders'];
 
-  it('переключатели — это разделы и функции, каждая один раз', () => {
+  it('переключатели — это подразделы и функции, каждая один раз', () => {
     const switches = settings.filter(({ type }) => type === 'boolean').map(({ key }) => key);
-    const known = [...sections, ...entries.map(({ feature }) => feature)].map(({ key }) => key);
+    const known = [...listGroups(), ...entries.map(({ feature }) => feature)].map(({ key }) => key);
     expect(switches.sort()).toEqual(known.sort());
   });
 

@@ -73,6 +73,8 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
       hero,
       rat,
       second,
+      /** Крыса из списка существ. У токенов на сцене свои копии. */
+      sampleId: made.rat,
       before,
       /** Своя уборка сценария: выполнится и после сбоя. */
       onTidy: (what, action) => extraTidy.push([what, action]),

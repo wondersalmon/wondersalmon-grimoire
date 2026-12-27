@@ -78,7 +78,7 @@ describe('голосование', () => {
       await nextTick();
     };
     const ask = async (text: string) => {
-      const error = fake.commands.get('голос')!.run({ argumentsText: text });
+      const error = fake.commands.get('выбор')!.run({ argumentsText: text });
       await nextTick();
       return error;
     };

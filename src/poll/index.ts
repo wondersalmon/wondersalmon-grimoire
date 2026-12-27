@@ -8,7 +8,7 @@ import PollPanel from './PollPanel.vue';
 import { createPollRoom } from './pollRoom';
 import { EXAMPLE, findMissing, parseQuestion } from './question';
 
-const COMMAND = 'голос';
+const COMMAND = 'выбор';
 
 /** Голосование: мастер задаёт вопрос командой чата, участники жмут кнопки. */
 export const poll: Feature = {

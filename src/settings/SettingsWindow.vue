@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
 
 import type { ModuleApi } from '../shared/vttg';
-import { listEntries, type Section } from '../sections';
+import { type Group, listEntries, type Section } from '../sections';
 import FeatureRow from './FeatureRow.vue';
 import SwitchInput from './SwitchInput.vue';
 import { useSettingValues } from './values';
@@ -21,11 +21,10 @@ const hasFeature = (it: Section) =>
   listEntries(it).some(({ feature }) => feature.key === props.featureKey);
 const openKey = ref((props.sections.find(hasFeature) ?? props.sections[0]!).key);
 const section = computed(() => props.sections.find(({ key }) => key === openKey.value)!);
-const isOff = ({ key }: Section) => values[key] === false;
+const isOff = ({ key }: Group) => values[key] === false;
+const nameOf = (key: string) => definitions.get(key)?.label ?? key;
 
-function countEnabled(it: Section): string {
-  if (isOff(it)) return 'выключен';
-  const entries = listEntries(it);
+function countEnabled({ entries }: Group): string {
   return `${entries.filter(({ feature }) => values[feature.key] === true).length} из ${entries.length}`;
 }
 
@@ -59,7 +58,6 @@ async function step(direction: 1 | -1): Promise<void> {
         @keydown.left.prevent="step(-1)"
       >
         {{ it.title }}
-        <small>{{ countEnabled(it) }}</small>
       </button>
     </div>
 
@@ -68,32 +66,38 @@ async function step(direction: 1 | -1): Promise<void> {
       :key="section.key"
       role="tabpanel"
       :aria-labelledby="`qol-tab-${section.key}`"
-      :class="{ 'qol-settings--off': isOff(section) }"
     >
-      <div class="qol-settings__about">
-        <span>{{ section.about }}</span>
-        <label>
-          Весь раздел
-          <SwitchInput
-            :label="`Весь раздел: «${section.title}»`"
-            :value="!isOff(section)"
-            :save="(value) => save(section.key, value)"
+      <section
+        v-for="group in section.groups"
+        :key="group.key"
+        class="qol-group"
+        :class="{ 'qol-group--off': isOff(group) }"
+      >
+        <h3>
+          <label>
+            <span class="qol-group__title">{{ group.title }}</span>
+            <small v-if="isOff(group)">
+              {{ group.entries.map(({ feature }) => nameOf(feature.key)).join(', ') }}
+            </small>
+            <small v-else>{{ countEnabled(group) }}</small>
+            <SwitchInput
+              :label="`Подраздел «${group.title}»`"
+              :value="!isOff(group)"
+              :save="(value) => save(group.key, value)"
+            />
+          </label>
+        </h3>
+        <template v-if="!isOff(group)">
+          <FeatureRow
+            v-for="entry in group.entries"
+            :key="entry.feature.key"
+            :entry="entry"
+            :definitions="definitions"
+            :values="values"
+            :save="save"
+            :is-target="entry.feature.key === featureKey"
           />
-        </label>
-      </div>
-
-      <section v-for="group in section.groups" :key="group.title">
-        <h3>{{ group.title }}</h3>
-        <FeatureRow
-          v-for="entry in group.entries"
-          :key="entry.feature.key"
-          :entry="entry"
-          :definitions="definitions"
-          :values="values"
-          :save="save"
-          :is-disabled="isOff(section)"
-          :is-target="entry.feature.key === featureKey"
-        />
+        </template>
       </section>
     </div>
   </div>
@@ -133,37 +137,55 @@ async function step(direction: 1 | -1): Promise<void> {
   border-color: var(--qol-accent);
 }
 
-.qol-settings__tabs small {
-  margin-left: 5px;
+.qol-group h3 {
+  margin: 18px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.qol-group label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: center;
+  /* Переключатель стоит ровно над переключателями функций. */
+  padding-right: 15px;
+  cursor: pointer;
+}
+
+.qol-group__title {
+  color: var(--qol-accent);
+}
+
+.qol-group small {
   font-size: 12px;
   font-weight: 400;
   color: var(--ui-text-muted, #a1a1aa);
 }
 
-.qol-settings__about {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  /* Переключатель стоит ровно над переключателями функций. */
-  padding: 12px 15px 0 0;
+/* Выключенный подраздел — одна строка с названиями функций. */
+.qol-group--off h3 {
+  margin: 12px 0 0;
+}
+
+.qol-group--off label {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-border, #3f3f46);
+  border-radius: 9px;
+}
+
+.qol-group--off .qol-group__title {
   color: var(--ui-text-muted, #a1a1aa);
 }
 
-.qol-settings__about label {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  color: var(--ui-text, #e5e7eb);
-  white-space: nowrap;
-  cursor: pointer;
+.qol-group--off small {
+  grid-row: 2;
 }
 
-.qol-settings h3 {
-  margin: 18px 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--qol-accent);
+.qol-group--off .qol-switch {
+  grid-row: 1 / 3;
+  grid-column: 2;
 }
 
 .qol-settings :is(button, input, select):focus-visible {
@@ -174,10 +196,6 @@ async function step(direction: 1 | -1): Promise<void> {
 @container (width < 380px) {
   .qol-settings__tabs button {
     padding: 0 8px;
-  }
-
-  .qol-settings__tabs small {
-    display: none;
   }
 }
 </style>

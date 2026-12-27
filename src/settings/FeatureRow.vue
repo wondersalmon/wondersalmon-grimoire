@@ -11,8 +11,6 @@ const props = defineProps<{
   definitions: ReadonlyMap<string, SettingDefinition>;
   values: SettingValues;
   save: (key: string, value: SettingValue) => Promise<boolean>;
-  /** Выключен весь раздел. */
-  isDisabled: boolean;
   /** Ради этой функции открыли окно: показываем её сразу и раскрытой. */
   isTarget?: boolean;
 }>();
@@ -61,7 +59,7 @@ async function reset(): Promise<void> {
 </script>
 
 <template>
-  <div ref="row" class="qol-feature" :class="{ 'qol-feature--off': isDisabled || values[key] !== true }">
+  <div ref="row" class="qol-feature" :class="{ 'qol-feature--off': values[key] !== true }">
     <div class="qol-feature__row">
       <div class="qol-feature__name">
         {{ name }}
@@ -75,7 +73,6 @@ async function reset(): Promise<void> {
           :aria-expanded="isLookOpen"
           :aria-label="`Настроить: ${name}`"
           title="Настроить"
-          :disabled="isDisabled"
           @click="isLookOpen = !isLookOpen"
         >
           <GearIcon />
@@ -95,7 +92,6 @@ async function reset(): Promise<void> {
         <SwitchInput
           :label="name"
           :value="values[key] === true"
-          :is-disabled="isDisabled"
           :save="(value) => save(key, value)"
         />
       </div>
@@ -103,7 +99,7 @@ async function reset(): Promise<void> {
 
     <p v-if="isHintOpen" class="qol-feature__hint">{{ entry.hint.replaceAll('/', '/\u2060') }}</p>
 
-    <div v-if="isLookOpen && !isDisabled" class="qol-feature__look">
+    <div v-if="isLookOpen" class="qol-feature__look">
       <div v-if="entry.sample" class="qol-feature__sample">
         <component :is="entry.sample" :values="values" />
       </div>
@@ -205,7 +201,7 @@ async function reset(): Promise<void> {
   border-radius: 8px;
 }
 
-.qol-feature__actions button:is(:hover, [aria-expanded='true']):not(:disabled) {
+.qol-feature__actions button:is(:hover, [aria-expanded='true']) {
   color: var(--ui-text-highlighted, #fff);
   background-color: var(--ui-bg-elevated, #27272a);
 }
@@ -225,12 +221,6 @@ async function reset(): Promise<void> {
 
 .qol-feature--off :is(.qol-feature__name, .qol-feature__about) {
   opacity: 0.55;
-}
-
-.qol-settings--off .qol-switch:disabled,
-.qol-feature__actions button:disabled {
-  cursor: default;
-  opacity: 0.45;
 }
 
 .qol-feature__hint {
