@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { flushPromises } from '@vue/test-utils';
+
 import { attach } from '../src/attach';
 import { gather } from '../src/gather';
 import { findPlaces } from '../src/shared/places';
@@ -141,6 +143,7 @@ describe('прикрепление', () => {
     fake.add('rider', 150);
     fake.select('rider');
     await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+    fake.calls.length = 0;
     return fake;
   }
 
@@ -150,6 +153,35 @@ describe('прикрепление', () => {
     expect(where('rider')).toEqual([350, 200]);
     await walk('horse', 0);
     expect(where('rider')).toEqual([50, 0]);
+  });
+
+  it('связь, которую игрок записал на свой токен сам, не действует', async () => {
+    const fake = setup([attach]);
+    fake.add('horse', 100);
+    fake.add('rider', 150);
+    const target = { kind: 'token', id: 'rider', sceneId: 'scene' } as const;
+    const link = { carrierId: 'horse', dx: 50, dy: 0 };
+    await fake.api.moduleData.set(target, 'attached', link);
+    await fake.walk('horse', 300);
+    expect(fake.where('rider')).toEqual([150, 0]);
+    // Мастер прикрепил сам — теперь едет.
+    fake.stored.set('attached:scene/rider', 'horse');
+    fake.receive('attached:changed', null);
+    await flushPromises();
+    await fake.walk('horse', 400);
+    expect(fake.where('rider')).toEqual([450, 0]);
+  });
+
+  it('прикрепление по кругу никого не возит', async () => {
+    const fake = await linked();
+    const target = { kind: 'token', id: 'horse', sceneId: 'scene' } as const;
+    await fake.api.moduleData.set(target, 'attached', { carrierId: 'rider', dx: 80, dy: 0 });
+    fake.stored.set('attached:scene/horse', 'rider');
+    fake.receive('attached:changed', null);
+    await flushPromises();
+    fake.calls.length = 0;
+    await fake.walk('horse', 300);
+    expect(fake.calls.filter(([name]) => name === 'tokens.move')).toEqual([]);
   });
 
   it('не едет дважды, если оба токена тащат вместе', async () => {

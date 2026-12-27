@@ -1,17 +1,21 @@
-import { h, markRaw, shallowRef } from 'vue';
+import { shallowRef } from 'vue';
 
+import { coalesce } from '../shared/coalesce';
 import type { Feature } from '../shared/featureRunner';
 import { reportFailure } from '../shared/report';
 import { listen, withCleanups } from '../shared/scope';
-import type { CombatTurn, Encounter, TokenMenuContext } from '../shared/vttg';
+import { tabMemory } from '../shared/tabMemory';
+import type { CombatTurn, Encounter } from '../shared/vttg';
+import { addReminderEditor } from './editor';
 import { createPersonalStore } from './personalStore';
-import ReminderWindow from './ReminderWindow.vue';
-import { type Draft, type Due, isDue, type Reminder, schedule } from './schedule';
+import { isDue, type Reminder } from './schedule';
 import { createReminderStore, type Removal } from './store';
 
 const ID = 'reminder';
 /** Столько другие мастера ждут сообщения автора, прежде чем написать за него. */
 export const AUTHOR_DELAY = 3000;
+/** Чаще этого список за другими мастерами не перечитываем. */
+const RELOAD_PAUSE = 250;
 
 /**
  * Напоминания: текст и число раундов у участника боя. Срабатывают в начале его
@@ -27,10 +31,10 @@ export const reminder: Feature = {
       const userId = api.scene.getLoggedUserId();
       if (!isGM && !userId) return;
 
+      const firedKey = `${api.moduleId}:fired-reminders`;
       const store = isGM ? createReminderStore(api) : createPersonalStore(api);
       const encounter = shallowRef<Encounter | null>(api.combat.getEncounter());
       const timers = new Set<ReturnType<typeof setTimeout>>();
-      const modalIds = new Set<string>();
       let isLoaded = false;
       /** Ход, который шёл до загрузки страницы: `turn-started` о нём не придёт. */
       let isCaughtUp = false;
@@ -38,7 +42,6 @@ export const reminder: Feature = {
       onStop(() => {
         isStopped = true;
         timers.forEach(clearTimeout);
-        modalIds.forEach((modalId) => api.modals.close(modalId));
       });
 
       async function drop(it: Reminder): Promise<Removal | 'failed'> {
@@ -50,22 +53,27 @@ export const reminder: Feature = {
         }
       }
 
-      /** Сработавшие. Запись, которую не удалось стереть, второй раз не сработает. */
-      const fired = new Set<string>();
+      /**
+       * Сработавшие. Запись, которую не удалось стереть, второй раз не сработает, в том
+       * числе после перезагрузки страницы.
+       */
+      const fired = new Set((tabMemory.load(firedKey) ?? '').split(' ').filter(Boolean));
+      const keepFired = () => tabMemory.save(firedKey, [...fired].join(' '));
       /** Чьё удаление уже не вышло: пробуем снова, но больше об этом не говорим. */
       const stuck = new Set<string>();
       /** Стирает ненужное без участия человека. */
       async function sweep(it: Reminder): Promise<Removal | 'failed'> {
-        if (!stuck.has(it.id)) {
-          const removal = await drop(it);
-          if (removal === 'failed') stuck.add(it.id);
-          return removal;
+        const removal = stuck.has(it.id)
+          ? await store.remove(it).catch(() => 'failed' as const)
+          : await drop(it);
+        if (removal === 'failed') {
+          stuck.add(it.id);
+        } else {
+          // Записи больше нет, второй раз она не сработает.
+          if (fired.delete(it.id)) keepFired();
+          stuck.delete(it.id);
         }
-        try {
-          return await store.remove(it);
-        } catch {
-          return 'failed';
-        }
+        return removal;
       }
 
       function send({ id, text, audience }: Reminder): void {
@@ -99,6 +107,7 @@ export const reminder: Feature = {
       async function fire(due: Reminder): Promise<void> {
         // Сначала убрать: сбой уведомления не должен повторить напоминание.
         fired.add(due.id);
+        keepFired();
         const removal = sweep(due);
         const actorName = due.actorName || findName(due.actorId);
         api.notifications.info(actorName ? `Напоминание: ${actorName}` : 'Напоминание', due.text);
@@ -168,86 +177,14 @@ export const reminder: Feature = {
         // Пока список не прочитан, этот ход проверит `catchUp`.
         if (isLoaded) check(turn);
       });
-      onStop(store.onForeignChange(() => void load()));
+      onStop(store.onForeignChange(coalesce(load, RELOAD_PAUSE, onStop)));
 
-      function findEntry({ sceneId, tokenId }: TokenMenuContext) {
-        const scene = api.scene.getCurrentScene();
-        const state = api.combat.getEncounter();
-        if (scene?.id !== sceneId || !state?.isActive) return undefined;
-        const actorId = scene.tokens.find(({ id }) => id === tokenId)?.actorId;
-        const found = state.entries.find((entry) => entry.actorId === actorId);
-        return isGM || found?.ownerIds?.includes(userId) ? found : undefined;
-      }
-
-      function open(actorId: string, actorName: string): void {
-        const encounterId = api.combat.getEncounter()?.id;
-
-        function plan(rounds: number): Due | null {
-          const state = encounter.value;
-          // Пока окно открыто, бой мог смениться, а участника — убрать.
-          if (!state?.isActive || state.id !== encounterId) return null;
-          if (!state.entries.some((entry) => entry.actorId === actorId)) return null;
-          return schedule(state, api.combat.getCurrentTurn(), actorId, rounds);
-        }
-
-        async function onAdd({ text, rounds, audience }: Draft): Promise<boolean> {
-          const before = api.combat.getCurrentTurn();
-          const due = plan(rounds);
-          if (!due || !encounterId) return false;
-          try {
-            await store.add({
-              ...due,
-              id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
-              encounterId,
-              actorId,
-              actorName,
-              text,
-              audience,
-              authorId: userId ?? '',
-            });
-          } catch (error) {
-            reportFailure(api, 'Напоминание не сохранилось', error);
-            return false;
-          }
-          // Пока напоминание записывалось, его ход мог уже начаться.
-          const turn = api.combat.getCurrentTurn();
-          const isSameTurn = turn?.actorId === before?.actorId && turn?.round === before?.round;
-          if (turn && !isSameTurn && !isStopped) check(turn);
-          modalIds.delete(modalId);
-          api.modals.close(modalId);
-          return true;
-        }
-
-        const modalId = api.modals.open({
-          title: `Напоминание: ${actorName}`,
-          // Не через `props`: окно VTTG может сделать их реактивными.
-          component: markRaw({
-            render: () =>
-              h(ReminderWindow, {
-                reminders: store.reminders.value.filter((it) => it.actorId === actorId),
-                plan,
-                isPersonal: !isGM,
-                onAdd,
-                onRemove: (it: Reminder) => void drop(it),
-              }),
-          }),
-        });
-        modalIds.add(modalId);
-      }
-
-      api.contextMenu.register({
-        id: ID,
-        target: 'token',
-        ...(isGM && { group: 'Мастер', gmOnly: true }),
-        label: 'Напомнить в бою',
-        icon: 'tabler:bell',
-        isVisible: (context) => findEntry(context) !== undefined,
-        onSelect(context) {
-          const entry = findEntry(context);
-          if (entry) open(entry.actorId, entry.actorName);
-        },
+      addReminderEditor(api, onStop, {
+        store,
+        encounter,
+        onRemove: (it) => void drop(it),
+        onTurnMissed: check,
       });
-      onStop(() => api.contextMenu.unregister(ID));
 
       void load();
     }),

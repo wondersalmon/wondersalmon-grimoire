@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
-import { pickChoice } from '../shared/look';
-import type { SettingValues } from '../sections';
-import { titleLook } from './look';
+import { titleLook } from '../shared/caption/look';
+import { pickChoice, type SettingValues } from '../shared/look';
 
 const props = defineProps<{ values: SettingValues }>();
 

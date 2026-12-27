@@ -1,4 +1,4 @@
-import { type Choices, COLORS } from '../shared/look';
+import { type Choices, COLORS } from '../look';
 
 /** Шрифты с кириллицей, которые обычно уже есть на устройстве игрока. */
 const font: Choices<string> = {

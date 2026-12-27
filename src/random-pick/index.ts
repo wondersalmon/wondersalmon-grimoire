@@ -27,6 +27,7 @@ export const randomPick: Feature = {
       let timer: ReturnType<typeof setTimeout> | undefined;
 
       function draw({ tokenId, getSize }: TokenDecorationContext, ring: PixiGraphics): void {
+        if (ring.destroyed) return;
         ring.clear();
         if (tokenId !== pickedId) return;
         const half = getSize() / 2;
@@ -35,16 +36,18 @@ export const randomPick: Feature = {
 
       function highlight(tokenId: string | null): void {
         pickedId = tokenId;
-        rings.forEach((ring, context) => {
-          // Со сменой сцены VTTG уничтожает рисунки, но уборку украшения не вызывает.
-          if (ring.destroyed) rings.delete(context);
-          else draw(context, ring);
-        });
+        rings.forEach((ring, context) => draw(context, ring));
+      }
+
+      /** Со сменой сцены VTTG уничтожает рисунки, но уборку украшения не вызывает. */
+      function forgetOldScenes(sceneId: string): void {
+        for (const context of rings.keys()) if (context.sceneId !== sceneId) rings.delete(context);
       }
 
       api.canvas.registerTokenDecoration({
         id: ID,
         create(context) {
+          forgetOldScenes(context.sceneId);
           const ring = new context.pixi.Graphics();
           context.container.addChild(ring);
           rings.set(context, ring);

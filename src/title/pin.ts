@@ -1,20 +1,19 @@
 import { watch } from 'vue';
 
+import type { Caption } from '../shared/caption/caption';
+import { isText } from '../shared/guards';
+import { reportFailure } from '../shared/report';
 import { listen } from '../shared/scope';
 import type { ModuleApi } from '../shared/vttg';
-import type { Caption } from './caption';
 
-const PIN = 'title:pin';
-const ASK = 'title:ask';
+const KEY = 'pinned-title';
 
-const isId = (value: unknown): value is string =>
-  typeof value === 'string' && value !== '' && value.length <= 100;
+const readId = (value: unknown): string | null => (isText(value, 100) ? value : null);
 
 /**
- * Закрепление титра у всех. Сокетом идёт только id сообщения чата, а текст каждый
- * берёт у себя: так чужое событие не покажет того, чего нет в чате, а титр шёпотом
- * не увидят посторонние. Закреплённый титр помнят все вкладки, поэтому после
- * перезагрузки страницы его можно спросить у остальных.
+ * Закрепление титра у всех. В настройке мира лежит id сообщения чата: меняет её только
+ * мастер, а прочитает и тот, кто зашёл позже. Текст каждый берёт из своего чата, поэтому
+ * титр шёпотом посторонние не увидят.
  */
 export function createPin(
   api: ModuleApi,
@@ -23,76 +22,61 @@ export function createPin(
   /** Текст титра из чата. `null` — такого титра нет или он этому участнику не виден. */
   findText: (messageId: string) => string | null,
 ) {
-  let pinnedId: string | null = null;
-  /** Отпущенные титры: запоздалый ответ не должен закрепить их снова. */
-  const released = new Set<string>();
-
-  const announce = (id: string, isPinned: boolean, to?: string[]) =>
-    api.socket.emit(PIN, { id, isPinned }, to && { to });
+  let pinnedId = readId(api.settings.get(KEY));
 
   /** Показывает закреплённый титр, как только его сообщение есть в чате. */
   function apply(): void {
     if (pinnedId === null) return;
     const { value: shown } = caption.shown;
-    if (shown?.id === pinnedId && shown.duration === null) return;
+    if (shown?.id === pinnedId && shown.duration === null && !shown.isLeaving) return;
     const text = findText(pinnedId);
     if (text !== null) caption.pin(pinnedId, text);
   }
 
-  function pin(id: string): void {
+  function follow(id: string | null): void {
+    const before = pinnedId;
     pinnedId = id;
+    if (before !== null && before !== id) caption.release(before);
     apply();
   }
 
-  function release(id: string): void {
-    released.add(id);
-    if (pinnedId === id) pinnedId = null;
-    caption.release(id);
+  /** Закрепляет у всех. Себе показывает сразу, а при отказе возвращает, как было. */
+  async function save(id: string | null): Promise<void> {
+    const before = pinnedId;
+    follow(id);
+    try {
+      await api.settings.set(KEY, id ?? '');
+    } catch (error) {
+      reportFailure(api, 'Закрепление титра не сохранилось', error);
+      if (pinnedId === id) follow(before);
+    }
   }
 
-  onStop(
-    api.socket.on(PIN, (payload) => {
-      const { id, isPinned } = (payload ?? {}) as Record<string, unknown>;
-      if (!isId(id)) return;
-      if (isPinned !== true) release(id);
-      else if (!released.has(id)) pin(id);
-    }),
-  );
-  onStop(
-    api.socket.on(ASK, (payload) => {
-      const userId = (payload as { userId?: unknown } | null)?.userId;
-      if (pinnedId !== null && isId(userId)) announce(pinnedId, true, [userId]);
-    }),
-  );
-  listen(api, onStop, 'chat:message-deleted', release);
-  listen(api, onStop, 'chat:cleared', () => {
-    if (pinnedId !== null) release(pinnedId);
-  });
-  // История чата может прийти позже ответа о закреплении, и хука о ней нет.
-  onStop(watch(() => api.chat.getMessages().length, apply));
+  function release(): void {
+    if (pinnedId === null) return;
+    if (api.scene.isGM()) void save(null);
+    else follow(null);
+  }
 
-  const userId = api.scene.getLoggedUserId();
-  if (userId) api.socket.emit(ASK, { userId });
+  onStop(api.settings.onChange(KEY, (value) => follow(readId(value))));
+  listen(api, onStop, 'chat:message-deleted', (messageId) => {
+    if (messageId === pinnedId) release();
+  });
+  listen(api, onStop, 'chat:cleared', release);
+  // История чата может прийти позже настройки, и хука о ней нет.
+  onStop(watch(() => api.chat.getMessages().length, apply, { immediate: true }));
 
   return {
+    apply,
     /** Кнопка мастера: закрепляет титр на экране у всех или отпускает его. */
     toggle(): void {
       const id = caption.shown.value?.id;
-      if (id === undefined) return;
-      const isPinned = pinnedId !== id;
-      if (isPinned) pin(id);
-      else release(id);
-      announce(id, isPinned);
+      if (id !== undefined) void save(pinnedId === id ? null : id);
     },
     /**
      * Новый титр сменил прежний. Закреплённый отпускаем у всех: новый могли получить
      * не все, и у остальных прежний остался бы навсегда.
      */
-    replace(): void {
-      if (pinnedId === null) return;
-      const id = pinnedId;
-      release(id);
-      if (api.scene.isGM()) announce(id, false);
-    },
+    replace: release,
   };
 }

@@ -2,10 +2,11 @@ import type { ModuleApi } from '../shared/vttg';
 
 const MAX_LENGTH = 300;
 
-/** Картинка персонажа, которым управляет участник. */
+/** Картинка персонажа, которым управляет участник. Только файл мира: адрес в лист вписывает он сам. */
 export function findPortrait(api: ModuleApi, userId: string): string | undefined {
   const actors = api.scene.getAllActors();
-  return actors.find((it) => it.avatar && it.ownerIds?.includes(userId))?.avatar ?? undefined;
+  const own = actors.filter(({ ownerIds }) => ownerIds?.includes(userId));
+  return own.map(({ avatar }) => avatar).find(isWorldFile);
 }
 
 /** Файлы мира лежат от корня сайта, а в данных записаны без первой косой черты. */
@@ -24,13 +25,13 @@ function staysHome(path: string): boolean {
 }
 
 /**
- * Файл этого мира, а не чужой адрес. Путь приходит сокетом от любого участника, и
- * картинка с постороннего сайта выдала бы ему адреса остальных. Табуляцию и перевод
+ * Картинка этого мира, а не чужой адрес и не действие самого стола. Путь задаёт любой
+ * участник, и картинка с постороннего сайта выдала бы ему адреса остальных. Табуляцию и перевод
  * строки браузер из адреса выбрасывает, поэтому одного вида строки мало: смотрим,
  * куда он приведёт.
  */
 export const isWorldFile = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length <= MAX_LENGTH &&
-  /^\/?[^/\\:\p{Cc}][^\\:\p{Cc}]*$/u.test(value) &&
+  /^\/?[^/\\:?#\p{Cc}][^\\:?#\p{Cc}]*\.(?:avif|bmp|gif|jpe?g|png|svg|webp)$/iu.test(value) &&
   staysHome(value);

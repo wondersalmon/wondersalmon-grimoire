@@ -443,6 +443,33 @@
       "playerReadable": true
     },
     {
+      "key": "masters",
+      "label": "Служебная: мастера этого мира",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "pinned-title",
+      "label": "Служебная: закреплённый титр",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "break",
+      "label": "Служебная: идущий перерыв",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
       "key": "my-reminders",
       "label": "Служебная: мои напоминания",
       "description": "Модуль заполняет её сам. Менять не нужно.",

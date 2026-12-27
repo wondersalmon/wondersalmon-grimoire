@@ -14,7 +14,14 @@ export const NAME_LIMIT = 60;
 /** Показания здоровья, которые VTTG отдаёт виду токена. */
 type Reading = Pick<TokenDisplayProps, 'mode' | 'stateLabel'> & {
   entityName: string;
-  resource: { current: number; max: number; temp: number; color?: string } | null;
+  resource: {
+    current: number;
+    max: number;
+    temp: number;
+    color?: string;
+    /** Название ресурса, если система не назвала его здоровьем. `null` — это здоровье. */
+    otherName: string | null;
+  } | null;
   /** Игрокам мастер мог разрешить только полосу или слово. */
   canSeeNumbers: boolean;
 };
@@ -63,6 +70,7 @@ export function createBossTracker(api: ModuleApi) {
         max: resource.max,
         temp: resource.temp ?? 0,
         color: props.color ?? resource.color,
+        otherName: resource.health ? null : resource.label || 'Главный ресурс',
       },
     };
   });

@@ -1,3 +1,4 @@
+import { isRecord, isText } from '../shared/guards';
 import type { CombatEntry, CombatTurn, Encounter } from '../shared/vttg';
 
 /** Предел строки в карточке чата. */
@@ -67,14 +68,12 @@ export function isDue(
   return entries !== null && !entries.some((entry) => entry.actorId === actorId);
 }
 
-const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 const isRound = (value: unknown): value is number => Number.isInteger(value);
 
 /** Проверяет запись из хранилища. `null` — это не напоминание. */
 export function parseReminder(value: unknown): Reminder | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const { id, encounterId, actorId, actorName, text, round, lastRound, audience, authorId } =
-    value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
+  const { id, encounterId, actorId, actorName, text, round, lastRound, audience, authorId } = value;
   if (!isText(id) || !isText(encounterId) || !isText(actorId) || !isText(text)) return null;
   if (!isRound(round) || !isRound(lastRound)) return null;
 

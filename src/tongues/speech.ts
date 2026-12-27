@@ -22,6 +22,7 @@ const NO_LANGUAGES = 'Языков не знает';
 const UNKNOWN_LANGUAGE = 'Тот, за кого вы говорите, не знает выбранный язык';
 /** Сколько недавних языков держать под рукой. */
 const RECENT_COUNT = 3;
+const NOT_READY = 'Ещё неизвестно, кто поймёт этот язык. Нужен мастер в мире, повторите чуть позже';
 const WILL_BE_OPEN = 'Отправите ещё раз — прочитают все';
 
 /**
@@ -38,7 +39,7 @@ const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace
  */
 export const startTongues = (api: ModuleApi): (() => void) =>
   withCleanups((onStop) => {
-    const knowledge = createKnowledge(api);
+    const knowledge = createKnowledge(api, onStop, () => refresh());
     const listeners = createListeners(api, onStop, knowledge);
 
     const selectedId = shallowRef<string | null>(null);
@@ -127,11 +128,17 @@ export const startTongues = (api: ModuleApi): (() => void) =>
       }
       const language = findSelected();
       if (!language) return;
+      const userIds = listeners.whoKnows(language.id);
+      if (!userIds) {
+        listeners.refresh();
+        api.notifications.warning('Сообщение не ушло', NOT_READY);
+        return holdBack(message);
+      }
       return {
         // Название языка видят только те, кто его понял.
         content: `${content} ${mark(language.label)}`,
         restrictedContent: {
-          userIds: listeners.whoKnows(language.id),
+          userIds,
           fallbackContent: `${garble(content)} ${mark('Незнакомый язык')}`,
         },
       };
@@ -231,12 +238,9 @@ export const startTongues = (api: ModuleApi): (() => void) =>
             languages: knowledge.listOwn(),
             knownIds: knowledge.listKnown({ id: entityId }).map(({ id }) => id),
             async onSave(languageIds: string[]) {
-              const isSaved = await attempt(api, 'Языки не сохранились', () =>
-                knowledge.setKnown(entityId, languageIds),
-              );
-              if (!isSaved) return;
-              api.modals.close(openedId);
-              refresh();
+              await attempt(api, 'Языки не сохранились', async () => {
+                if (await knowledge.setKnown(entityId, languageIds)) api.modals.close(openedId);
+              });
             },
           },
         });
@@ -244,4 +248,5 @@ export const startTongues = (api: ModuleApi): (() => void) =>
       },
     });
     onStop(() => api.contextMenu.unregister(MENU_ITEM));
+    void knowledge.load();
   });

@@ -1,5 +1,5 @@
 import type { ChatMessage, ModuleApi } from '../shared/vttg';
-import { MAX_OPTIONS, type Question } from './question';
+import { type Question, readQuestion } from './question';
 
 const DATA_KEY = 'poll';
 const ICON = 'tabler:chart-bar';
@@ -17,7 +17,8 @@ export interface Poll extends Question {
 
 const resultKind = (moduleId: string) => `${moduleId}:poll-result`;
 
-const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+const toCount = (value: unknown): number =>
+  Number.isInteger(value) && (value as number) > 0 ? (value as number) : 0;
 
 /** Дополнить сообщение может только его автор, поэтому итог игрок не подделает. */
 function readCounts({ followUps }: ChatMessage, moduleId: string, length: number): number[] | null {
@@ -25,8 +26,7 @@ function readCounts({ followUps }: ChatMessage, moduleId: string, length: number
   if (payload === undefined) return null;
   try {
     const counts: unknown = JSON.parse(payload);
-    if (Array.isArray(counts))
-      return Array.from({ length }, (_, index) => Number(counts[index]) || 0);
+    if (Array.isArray(counts)) return Array.from({ length }, (_, index) => toCount(counts[index]));
   } catch {
     // Итог испорчен, но голосование всё равно окончено.
   }
@@ -34,11 +34,9 @@ function readCounts({ followUps }: ChatMessage, moduleId: string, length: number
 }
 
 export function readPoll(message: ChatMessage, moduleId: string): Poll | null {
-  const data = message.moduleData?.[moduleId]?.[DATA_KEY];
-  if (typeof data !== 'object' || data === null || !message.authorId) return null;
-  const { text, options } = data as Record<string, unknown>;
-  if (!isText(text) || !Array.isArray(options) || !options.every(isText)) return null;
-  if (options.length < 2 || options.length > MAX_OPTIONS) return null;
+  const question = readQuestion(message.moduleData?.[moduleId]?.[DATA_KEY]);
+  if (!question || !message.authorId) return null;
+  const { text, options } = question;
   const counts = readCounts(message, moduleId, options.length);
   const { id, authorId, timestamp: startedAt = 0 } = message;
   return { id, authorId, startedAt, text, options, counts };

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import { pickChoice } from '../shared/look';
-import type { SettingValues } from '../sections';
+import { pickChoice, type SettingValues } from '../shared/look';
 import { type Pen, ringLook, SPIN_TIME } from './look';
 
 const props = defineProps<{ values: SettingValues }>();

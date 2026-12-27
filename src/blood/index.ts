@@ -8,7 +8,11 @@ import type {
 } from '../shared/vttg';
 import type { Feature } from '../shared/featureRunner';
 import { createHealthProbe } from '../shared/healthProbe';
+import { LOG_TAG } from '../shared/report';
 import { listen, withCleanups } from '../shared/scope';
+import { findObstacles, isSeen, toEye } from '../shared/sight';
+import { trackTokens } from '../shared/tokenContexts';
+import { hasOwner } from '../shared/turnOrder';
 import { addToToolbar } from '../shared/toolbar';
 import ToolbarButton from '../shared/ToolbarButton.vue';
 import { colorOf, readKind } from './creature';
@@ -53,11 +57,19 @@ function isWounded(before: Body | undefined, { entityId, current, max }: Body): 
   return current < before.current && current / max < THRESHOLD;
 }
 
+/** Размер пятна — ступенями: точный выдал бы игрокам, сколько здоровья снял удар. */
+const STEPS = 4;
+const SALT_KEY = 'blood-salt';
+const SALT_RECHECK = 3000;
+/** Клетка сцены, если в её данных размера нет. */
+const DEFAULT_CELL = 50;
+
 /** Чем больше здоровья снял удар, тем больше пятно. */
 function createStain(
   { tokenId, getToken, getSize }: TokenDecorationContext,
   before: Body,
   { current, max, kind }: Body,
+  salt: string,
 ): { floorId: string; stain: Stain } | null {
   const token = getToken();
   // Кровь на полу выдала бы игрокам скрытый токен.
@@ -66,11 +78,11 @@ function createStain(
   const size = getSize();
   const x = Math.round(token.x + size / 2);
   const y = Math.round(token.y + size / 2);
-  const damage = Math.min((before.current - current) / max, 1);
+  const share = Math.min((before.current - current) / max, 1);
+  const damage = Math.ceil(share * STEPS) / STEPS;
   const radius = Math.round(size * (0.7 + 0.5 * damage));
-  // Данные этажа видны игрокам, поэтому здоровье не пишем открыто. От подбора хеш
-  // не защищает.
-  const seed = hash([tokenId, x, y, before.current, current, max].join('/')).toString(36);
+  // Данные этажа видны игрокам. Соль знают только мастера, без неё здоровье не подобрать.
+  const seed = hash([salt, tokenId, x, y, before.current, current, max].join('/')).toString(36);
   return { floorId: token.floorId || 'base', stain: { seed, x, y, radius, kind } };
 }
 
@@ -88,8 +100,10 @@ export const blood: Feature = {
       const { readings, HealthProbe } = createHealthProbe(readBody);
       const floorStains = createFloorStains(api, repaint);
       onStop(floorStains.stop);
-      const tokens = new Map<string, TokenDecorationContext>();
       const layers = new Set<Layer>();
+      let tokens: ReadonlyMap<string, TokenDecorationContext> = new Map();
+      /** Одна у всех мастеров, иначе каждый положил бы своё пятно. До загрузки — случайная. */
+      let salt = `${Math.random()}/${Math.random()}`;
       let known = new Map<string, Body>();
 
       function paint(layer: Layer): void {
@@ -120,6 +134,35 @@ export const blood: Feature = {
         for (const layer of layers) if (layer.scene.id === sceneId) paint(layer);
       }
 
+      async function loadSalt(): Promise<void> {
+        try {
+          if ((await api.storage.get(SALT_KEY)) == null) {
+            await api.storage.set(SALT_KEY, salt);
+            // Второй мастер мог записать свою одновременно с нами: сверимся ещё раз.
+            const timer = setTimeout(() => void loadSalt(), SALT_RECHECK);
+            onStop(() => clearTimeout(timer));
+          }
+          salt = String(await api.storage.get(SALT_KEY));
+        } catch (error) {
+          console.error(`${LOG_TAG} Пятна крови у мастеров могут двоиться`, error);
+        }
+      }
+
+      /** Пятно лежит в открытых данных этажа, поэтому удар, которого игроки не видят, следа не оставляет. */
+      function isWitnessed({ sceneId, getToken }: TokenDecorationContext, stain: Stain): boolean {
+        const scene = api.scene.getCurrentScene();
+        if (scene?.id !== sceneId) return false;
+        const cellSize = scene.gridSettings?.cellSize || DEFAULT_CELL;
+        if (!scene.visionSettings?.playerVisionEnabled) return true;
+        const floorId = getToken()?.floorId || 'base';
+        const viewers = [...tokens.values()].flatMap((context) => {
+          const entity = context.getEntity();
+          const isHere = (context.getToken()?.floorId || 'base') === floorId;
+          return entity && hasOwner(entity) && isHere ? (toEye(context) ?? []) : [];
+        });
+        return isSeen(stain, viewers, findObstacles(scene.drawings, floorId), cellSize);
+      }
+
       /** Сравнивает здоровье с прошлым. Первое показание токена — только точка отсчёта. */
       function checkWounds(): void {
         const previous = known;
@@ -132,8 +175,9 @@ export const blood: Feature = {
 
           const before = previous.get(tokenId);
           const context = tokens.get(tokenId);
-          const result = context && isWounded(before, body) && createStain(context, before, body);
-          if (!result) continue;
+          const result =
+            context && isWounded(before, body) && createStain(context, before, body, salt);
+          if (!result || !isWitnessed(context, result.stain)) continue;
 
           const { sceneId } = context;
           const { floorId, stain } = result;
@@ -177,16 +221,8 @@ export const blood: Feature = {
 
       onStop(watch(() => [...readings], checkWounds));
 
-      api.canvas.registerTokenDecoration({
-        id: 'blood-place',
-        create(context) {
-          tokens.set(context.tokenId, context);
-          return () => {
-            if (tokens.get(context.tokenId) === context) tokens.delete(context.tokenId);
-          };
-        },
-      });
-      onStop(() => api.canvas.unregisterTokenDecoration('blood-place'));
+      void loadSalt();
+      tokens = trackTokens(api, onStop, 'blood-place');
 
       api.canvas.registerTokenDisplay({
         id: 'blood-health',

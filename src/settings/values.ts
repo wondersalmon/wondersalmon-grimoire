@@ -1,9 +1,10 @@
 import { onUnmounted, reactive } from 'vue';
 
 import { runCleanups } from '../shared/cleanup';
+import type { SettingValues } from '../shared/look';
 import { reportFailure } from '../shared/report';
 import type { ModuleApi, SettingValue } from '../shared/vttg';
-import type { Section, SettingValues } from '../sections';
+import type { Section } from '../sections';
 
 /** Значения настроек модуля для окна: следуют за сменой в мире, в том числе чужой. */
 export function useSettingValues(api: ModuleApi, sections: readonly Section[]) {

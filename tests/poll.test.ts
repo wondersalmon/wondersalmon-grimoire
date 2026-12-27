@@ -10,6 +10,9 @@ import { parseQuestion } from '../src/poll/question';
 import type { ChatMessage } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
+/** Список мастеров мира: вопрос не из него не показывается. */
+const MASTERS = '["gm"]';
+
 describe('разбор вопроса', () => {
   it.each([
     ['Куда идём? @ *Налево *Направо', 'Куда идём?', ['Налево', 'Направо']],
@@ -67,7 +70,7 @@ describe('голосование', () => {
   });
 
   function setup({ isGM = false, history = [] as ChatMessage[] } = {}) {
-    const fake = createApi({}, { isGM });
+    const fake = createApi({ masters: MASTERS }, { isGM });
     fake.messages.push(...history);
     stop = poll.start(fake.api);
     const view = mount(fake.slots.get('scene:overlay')!);
@@ -116,7 +119,7 @@ describe('голосование', () => {
   });
 
   it.each([50, 100])('новое сообщение в мире с %i токенами разбирается один раз', async (size) => {
-    const fake = createApi();
+    const fake = createApi({ masters: MASTERS });
     const messages = shallowReactive(fake.messages);
     fake.api.chat.getMessages = () => messages;
     for (let i = 0; i < size; i++) {
@@ -145,7 +148,7 @@ describe('голосование', () => {
   });
 
   it('читает историю без хука, учитывает правку на месте и очистку чата', async () => {
-    const fake = createApi();
+    const fake = createApi({ masters: MASTERS });
     const messages = shallowReactive(fake.messages);
     fake.api.chat.getMessages = () => messages;
     const room = createPollRoom(fake.api, { userId: USER_ID, name: 'Игрок' });
@@ -162,6 +165,34 @@ describe('голосование', () => {
     messages.length = 0;
     fake.emit('chat:cleared');
     expect(room.current.value).toBeNull();
+  });
+
+  it('вопрос не от мастера не показывает, пока его автор не станет мастером', async () => {
+    const { publish, panel, change } = setup();
+    await publish(foreign('poll-1', { authorId: 'bard' }));
+    expect(panel()).toBeNull();
+    change('masters', '["gm","bard"]');
+    await nextTick();
+    expect(panel()).not.toBeNull();
+  });
+
+  it.each([
+    ['длинный вопрос', { text: 'а'.repeat(201), options: ['а', 'б'] }],
+    ['длинный вариант', { text: 'Куда?', options: ['а'.repeat(61), 'б'] }],
+    ['один вариант', { text: 'Куда?', options: ['а'] }],
+    ['не вопрос', 'Куда?'],
+  ])('чего команда не отправит, то не показывает: %s', async (_, question) => {
+    const { publish, panel } = setup();
+    const moduleData = { 'wondersalmon-grimoire': { poll: question } };
+    await publish(foreign('poll-1', { moduleData: moduleData as ChatMessage['moduleData'] }));
+    expect(panel()).toBeNull();
+  });
+
+  it('испорченный запомненный голос не показывает', () => {
+    sessionStorage.setItem('wondersalmon-grimoire:vote:poll-1', '7');
+    const { calls, panel } = setup({ history: [foreign()] });
+    expect(panel()!.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(calls).toEqual([]);
   });
 
   it('второе голосование ждёт конца первого', async () => {

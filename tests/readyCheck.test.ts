@@ -5,11 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import { readyCheck } from '../src/ready-check';
-import { type BreakRoom, createBreakRoom } from '../src/ready-check/breakRoom';
+import { type BreakRoom, createBreakRoom, RESTORE_TIMEOUT } from '../src/ready-check/breakRoom';
 import BreakPanel from '../src/ready-check/BreakPanel.vue';
 import { readState } from '../src/ready-check/protocol';
 import { createWorldPause, LATE_TIMEOUT, PAUSE_TIMEOUT } from '../src/ready-check/worldPause';
-import type { WorldEntity } from '../src/shared/vttg';
+import type { SettingValue, WorldEntity } from '../src/shared/vttg';
 import { createApi } from './fakeApi';
 
 type Client = ReturnType<typeof createApi> & { room: BreakRoom; userId: string };
@@ -17,9 +17,16 @@ type Client = ReturnType<typeof createApi> & { room: BreakRoom; userId: string }
 /** Стол из нескольких клиентов: события ходят, как через сервер VTTG. */
 function createTable() {
   const clients: Client[] = [];
+  /** Настройки мира у всех одни. */
+  const settings: Record<string, SettingValue> = {};
 
   function join(userId: string, isGM = false, actors: WorldEntity[] = []): Client {
-    const fake = createApi({}, { isGM });
+    const fake = createApi(settings, { isGM });
+    fake.api.settings.set = async (key, value) => {
+      if (!isGM) throw new Error('Настройку мира меняет только мастер');
+      settings[key] = value;
+      [...clients].forEach(({ change }) => change(key, value));
+    };
     fake.entities.push(...actors);
     const deliver: typeof fake.api.socket.emit = (eventName, payload, { to } = {}) => {
       const copy: unknown = structuredClone(payload);
@@ -44,7 +51,7 @@ function createTable() {
     clients.splice(clients.indexOf(client), 1);
   }
 
-  return { join, leave };
+  return { join, leave, settings };
 }
 
 const statuses = ({ room }: Client) =>
@@ -70,10 +77,10 @@ function stubWorld(isGamePaused = false) {
 }
 
 describe('перерыв', () => {
-  it('собирает игроков и показывает ответы всем', () => {
+  it('собирает игроков и показывает ответы всем', async () => {
     const { join } = createTable();
     const [gm, bard, rogue] = [join('gm', true), join('bard'), join('rogue')];
-    gm.room.open();
+    await gm.room.open();
     expect(statuses(gm)).toEqual({ bard: 'waiting', rogue: 'waiting' });
 
     bard.room.answer('back');
@@ -85,25 +92,39 @@ describe('перерыв', () => {
     gm.room.answer('back', { userId: 'rogue', name: 'Имя rogue' });
     expect(statuses(bard)).toEqual({ bard: 'back', rogue: 'back' });
 
-    gm.room.close();
+    await gm.room.close();
     expect(bard.room.current.value).toBeNull();
   });
 
-  it('опоздавший игрок попадает в список', () => {
+  it('«Закончить» сразу после «Объявить» не теряется', async () => {
+    const { join } = createTable();
+    const [gm, bard] = [join('gm', true), join('bard')];
+    const { set } = gm.api.settings;
+    gm.api.settings.set = async (key, value) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return set(key, value);
+    };
+    void gm.room.open();
+    void gm.room.close();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect([gm.room.current.value, bard.room.current.value]).toEqual([null, null]);
+  });
+
+  it('опоздавший игрок попадает в список', async () => {
     const { join } = createTable();
     const gm = join('gm', true);
-    gm.room.open();
+    await gm.room.open();
     vi.advanceTimersByTime(60_000);
     const bard = join('bard');
     expect(statuses(bard)).toEqual({ bard: 'waiting' });
     expect(bard.room.current.value!.startedAt).toBe(gm.room.current.value!.startedAt);
   });
 
-  it('перезагрузка не теряет перерыв ни у мастера, ни у игрока', () => {
+  it('перезагрузка не теряет перерыв ни у мастера, ни у игрока', async () => {
     const { join, leave } = createTable();
     const gm = join('gm', true);
     const bard = join('bard');
-    gm.room.open();
+    await gm.room.open();
     gm.room.setCountdown(5);
     bard.room.answer('back');
 
@@ -116,11 +137,11 @@ describe('перерыв', () => {
     expect(statuses(join('bard'))).toEqual({ bard: 'back' });
   });
 
-  it('вернувшийся мастер отдаёт перерыв тем, кто перезагрузился без него', () => {
+  it('вернувшийся мастер отдаёт перерыв тем, кто перезагрузился без него', async () => {
     const { join, leave } = createTable();
     const gm = join('gm', true);
     const [bard, rogue] = [join('bard'), join('rogue')];
-    gm.room.open();
+    await gm.room.open();
     leave(gm);
     leave(rogue);
     const sameRogue = join('rogue');
@@ -130,10 +151,10 @@ describe('перерыв', () => {
     expect(statuses(bard)).toEqual(statuses(sameRogue));
   });
 
-  it('игрок не может подменить перерыв мастера', () => {
+  it('игрок не может подменить перерыв мастера', async () => {
     const { join } = createTable();
     const [gm, bard] = [join('gm', true), join('bard')];
-    gm.room.open();
+    await gm.room.open();
     const { id } = gm.room.current.value!;
     const fake = { id: 'fake', revision: 1, elapsed: 0, remaining: null, people: [] };
     gm.receive('break:state', fake);
@@ -144,10 +165,10 @@ describe('перерыв', () => {
     expect(bard.room.current.value!.endsAt).not.toBeNull();
   });
 
-  it('лишние участники не ломают рассылку', () => {
+  it('лишние участники не ломают рассылку', async () => {
     const { join } = createTable();
     const [gm, bard] = [join('gm', true), join('bard')];
-    gm.room.open();
+    await gm.room.open();
     for (let index = 0; index < 60; index += 1) {
       gm.receive('break:hello', { userId: `spam-${index}`, name: 'Спам', isGM: false });
     }
@@ -155,22 +176,22 @@ describe('перерыв', () => {
     expect(statuses(bard).bard).toBe('back');
   });
 
-  it('старый перерыв не вытесняет новый', () => {
+  it('старый перерыв не вытесняет новый', async () => {
     const { join } = createTable();
     const [gm, bard] = [join('gm', true), join('bard')];
-    gm.room.open();
+    await gm.room.open();
     const { id } = gm.room.current.value!;
     const old = { id: 'old', revision: 9, elapsed: 60_000, remaining: null, people: [] };
     bard.receive('break:state', old);
     expect(bard.room.current.value!.id).toBe(id);
   });
 
-  it('закрытый перерыв не возвращается с запоздалой копией', () => {
+  it('закрытый перерыв не возвращается с запоздалой копией', async () => {
     const { join } = createTable();
     const [gm, bard] = [join('gm', true), join('bard')];
-    gm.room.open();
+    await gm.room.open();
     const { id } = gm.room.current.value!;
-    gm.room.close();
+    await gm.room.close();
     const late = { id, revision: 50, elapsed: 0, remaining: null, people: [] };
     for (const { receive, room } of [gm, bard]) {
       receive('break:state', late);
@@ -183,12 +204,78 @@ describe('перерыв', () => {
     expect(readState(state)).toBeNull();
   });
 
-  it('игрок не может ответить за другого', () => {
+  it('игрок не может ответить за другого', async () => {
     const { join } = createTable();
     const [gm, bard] = [join('gm', true), join('bard')];
-    gm.room.open();
+    await gm.room.open();
     bard.room.answer('back', { userId: 'gm', name: 'Мастер' });
     expect(statuses(gm)).toEqual({ bard: 'back' });
+  });
+
+  it('игрок не может ни начать, ни закончить перерыв', async () => {
+    const { join } = createTable();
+    const [gm, bard, rogue] = [join('gm', true), join('bard'), join('rogue')];
+    const fake = { id: 'fake', revision: 1, elapsed: 0, remaining: null, people: [] };
+    for (const { receive, room } of [gm, rogue]) {
+      receive('break:state', fake);
+      expect(room.current.value).toBeNull();
+    }
+    await gm.room.open();
+    const { id } = gm.room.current.value!;
+    gm.receive('break:end', { id, isPaused: false });
+    await bard.room.close();
+    expect(gm.room.current.value?.id).toBe(id);
+    expect(rogue.room.current.value?.id).toBe(id);
+  });
+
+  it('второй мастер заканчивает перерыв первого', async () => {
+    const { join } = createTable();
+    const [gm, second, bard] = [join('gm', true), join('second', true), join('bard')];
+    await gm.room.open();
+    await second.room.close();
+    for (const { room } of [gm, second, bard]) expect(room.current.value).toBeNull();
+  });
+
+  it('два мастера начали разом — остаётся один перерыв', async () => {
+    const { join, settings } = createTable();
+    const [gm, second, bard] = [join('gm', true), join('second', true), join('bard')];
+    // Запись первого ещё в пути, поэтому второй о ней не знает.
+    const { set } = gm.api.settings;
+    let deliver = () => {};
+    gm.api.settings.set = (key, value) =>
+      new Promise((resolve) => (deliver = () => resolve(set(key, value))));
+    const opening = gm.room.open();
+    await second.room.open();
+    deliver();
+    await opening;
+    const { id } = JSON.parse(settings.break as string) as { id: string };
+    for (const { room } of [gm, second, bard]) expect(room.current.value?.id).toBe(id);
+  });
+
+  it('сервер отказал — перерыв не начинается', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { join } = createTable();
+    const [gm, bard] = [join('gm', true), join('bard')];
+    gm.api.settings.set = async () => {
+      throw new Error('Нет связи');
+    };
+    await gm.room.open();
+    expect(gm.notices).toEqual([expect.stringContaining('Перерыв не начался')]);
+    for (const { room } of [gm, bard]) expect(room.current.value).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it('брошенный перерыв после входа мастера считается законченным', async () => {
+    const { join, leave } = createTable();
+    const gm = join('gm', true);
+    await gm.room.open();
+    leave(gm);
+    const again = join('gm', true);
+    expect(again.room.current.value).toBeNull();
+    await vi.advanceTimersByTimeAsync(RESTORE_TIMEOUT);
+    expect(join('bard').room.current.value).toBeNull();
+    await again.room.open();
+    expect(again.room.current.value).not.toBeNull();
   });
 
   it('негодные данные отбрасывает', () => {
@@ -219,70 +306,70 @@ describe('пауза на перерыве', () => {
     return { join, gm, bard, gmStore, store, press };
   }
 
-  it('у игрока ставится с началом и снимается с концом, мастеру не мешает', () => {
+  it('у игрока ставится с началом и снимается с концом, мастеру не мешает', async () => {
     const { gm, gmStore, store } = pauseTable();
-    gm.room.open();
+    await gm.room.open();
     expect([gmStore.isGamePaused, store.isGamePaused]).toEqual([false, true]);
-    gm.room.close();
+    await gm.room.close();
     expect([gmStore.isGamePaused, store.isGamePaused]).toEqual([false, false]);
   });
 
-  it('ставится и тому, кто зашёл посреди перерыва', () => {
+  it('ставится и тому, кто зашёл посреди перерыва', async () => {
     const { join, gm } = pauseTable();
-    gm.room.open();
+    await gm.room.open();
     const store = stubWorld();
     join('late');
     expect(store.isGamePaused).toBe(true);
   });
 
-  it('пауза, которая стояла до перерыва, остаётся', () => {
+  it('пауза, которая стояла до перерыва, остаётся', async () => {
     const { gm, store } = pauseTable(true);
-    gm.room.open();
-    gm.room.close();
+    await gm.room.open();
+    await gm.room.close();
     expect(store.isGamePaused).toBe(true);
   });
 
-  it('пауза, которую мастер поставил во время перерыва, остаётся', () => {
+  it('пауза, которую мастер поставил во время перерыва, остаётся', async () => {
     const { gm, store, press } = pauseTable();
-    gm.room.open();
+    await gm.room.open();
     press(true);
-    gm.room.close();
+    await gm.room.close();
     expect(store.isGamePaused).toBe(true);
   });
 
-  it('мастер поставил и снял паузу: игроки свободны до конца перерыва', () => {
+  it('мастер поставил и снял паузу: игроки свободны до конца перерыва', async () => {
     const { gm, store, press } = pauseTable();
-    gm.room.open();
+    await gm.room.open();
     press(true);
     press(false);
     expect(store.isGamePaused).toBe(false);
-    gm.room.close();
+    await gm.room.close();
     expect(store.isGamePaused).toBe(false);
   });
 
-  it('снимается, даже если стор узнаёт о ней позже', () => {
+  it('снимается, даже если стор узнаёт о ней позже', async () => {
     const { gm, store } = pauseTable();
     const sent: boolean[] = [];
     store.setGamePaused = (isPaused) => void sent.push(isPaused);
-    gm.room.open();
-    gm.room.close();
+    await gm.room.open();
+    await gm.room.close();
     expect(sent).toEqual([true, false]);
   });
 
-  it('снимается, когда функцию выключили посреди перерыва', () => {
+  it('снимается, когда функцию выключили посреди перерыва', async () => {
     const { gm, bard, store } = pauseTable();
-    gm.room.open();
+    await gm.room.open();
     bard.room.stop();
     expect(store.isGamePaused).toBe(false);
   });
 
-  it('сбой паузы перерыву не мешает', () => {
+  it('сбой паузы перерыву не мешает', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { gm, bard, store } = pauseTable();
     store.setGamePaused = () => {
       throw new Error('Нет прав');
     };
-    gm.room.open();
+    await gm.room.open();
     expect(bard.room.current.value).not.toBeNull();
     vi.restoreAllMocks();
   });
@@ -319,64 +406,64 @@ describe('пауза всего мира', () => {
   }
   afterEach(() => void (document.body.innerHTML = ''));
 
-  it('ставится и у мастера, а с концом перерыва снимается', () => {
+  it('ставится и у мастера, а с концом перерыва снимается', async () => {
     const { gm, paused } = worldTable();
-    gm.room.open();
+    await gm.room.open();
     expect(paused()).toEqual([true, true]);
-    gm.room.close();
+    await gm.room.close();
     expect(paused()).toEqual([false, false]);
     vi.advanceTimersByTime(PAUSE_TIMEOUT);
     expect(gm.notices).toEqual([]);
   });
 
-  it('паузу мастера не трогает: ни прежнюю, ни поставленную заново', () => {
+  it('паузу мастера не трогает: ни прежнюю, ни поставленную заново', async () => {
     const before = worldTable(true);
-    before.gm.room.open();
-    before.gm.room.close();
+    await before.gm.room.open();
+    await before.gm.room.close();
     expect(before.paused()).toEqual([true, true]);
     document.body.innerHTML = '';
 
     const { gm, button, paused } = worldTable();
-    gm.room.open();
+    await gm.room.open();
     button.click();
     expect(paused()).toEqual([false, false]);
     button.click();
-    gm.room.close();
+    await gm.room.close();
     expect(paused()).toEqual([true, true]);
   });
 
-  it('снимается и после перезагрузки страницы мастера', () => {
+  it('снимается и после перезагрузки страницы мастера', async () => {
     const { gm, join, gmStore, paused } = worldTable();
-    gm.room.open();
+    await gm.room.open();
     // Страницу закрыли, не дав функции убрать за собой.
     vi.stubGlobal('__VTTHost', { '@/stores/worldStore': { useWorldStore: () => gmStore } });
     const reloaded = join('gm-again', true);
     expect(reloaded.room.current.value).not.toBeNull();
-    reloaded.room.close();
+    await reloaded.room.close();
     expect(paused()).toEqual([false, false]);
   });
 
-  it('снимается, когда мастер выключил функцию', () => {
+  it('снимается, когда мастер выключил функцию', async () => {
     const { gm, paused } = worldTable();
-    gm.room.open();
+    await gm.room.open();
     gm.room.stop();
     expect(paused()[0]).toBe(false);
   });
 
-  it('без кнопки остаётся пауза у игроков, а мастер об этом знает', () => {
+  it('без кнопки остаётся пауза у игроков, а мастер об этом знает', async () => {
     const { gm, button, paused } = worldTable();
     button.remove();
-    gm.room.open();
+    await gm.room.open();
     expect(paused()).toEqual([false, true]);
     expect(gm.notices).toEqual([expect.stringContaining('Мир не встал на паузу')]);
-    gm.room.close();
+    await gm.room.close();
     expect(paused()).toEqual([false, false]);
   });
 
-  it('предупреждает, если кнопка не сработала', () => {
+  it('предупреждает, если кнопка не сработала', async () => {
     const { gm, button } = worldTable();
     button.replaceWith(button.cloneNode(true));
-    gm.room.open();
+    await gm.room.open();
     expect(gm.notices).toEqual([]);
     vi.advanceTimersByTime(PAUSE_TIMEOUT);
     expect(gm.notices).toEqual([expect.stringContaining('Мир не встал на паузу')]);
@@ -522,11 +609,14 @@ describe('объявление перерыва', () => {
   });
 
   it('тому, кто зашёл посреди перерыва, о начале не объявляет', async () => {
-    const { api, sounds, receive } = createApi({}, { isGM: false });
+    const settings = { break: JSON.stringify({ id: 'x' }) };
+    const { api, sounds, receive, slots } = createApi(settings, { isGM: false });
     const stop = readyCheck.start(api);
     const state = { id: 'x', revision: 1, remaining: null, people: [] };
     receive('break:state', { ...state, elapsed: 60_000 });
-    await nextTick();
+    const overlay = mount(slots.get('scene:overlay')!);
+    expect(document.querySelector('.qol-break')).not.toBeNull();
+    overlay.unmount();
     expect(sounds).toEqual([]);
     stop();
   });
@@ -538,7 +628,7 @@ describe('панель перерыва', () => {
     const hero = { id: 'hero', name: 'Лира', entityType: 'actor' as const, ownerIds: ['bard'] };
     const gm = join('gm', true, [{ ...hero, avatar: 'assets/lyra.png' }]);
     const [bard] = [join('bard'), join('rogue')];
-    gm.room.open();
+    await gm.room.open();
     const panel = mountPanel(bard.room);
     expect(panel.get('img').attributes('src')).toBe('/assets/lyra.png');
     expect(panel.get('span.qol-break__portrait').text()).toBe('И');
@@ -560,14 +650,22 @@ describe('панель перерыва', () => {
     for (const path of ['/assets/a.png', 'assets/a.png', 'портреты/Лира 1.png']) {
       expect(read(path)).toBe(path);
     }
-    const foreign = ['https://evil.example/a.png', '//evil.example/a.png', '/\\evil.example/a'];
+    const foreign = [
+      'https://evil.example/a.png',
+      '//evil.example/a.png',
+      '/\\evil.example/a.png',
+      // Свой адрес, но не картинка: действие стола по ссылке.
+      '/api/worlds/stop',
+      '/api/worlds/stop?x=a.png',
+      '/api/stop#a.png',
+    ];
     // Табуляцию и перевод строки браузер из адреса выбрасывает.
     const sly = [
       '/\t/evil.example/a.png',
       '\t//evil.example/a.png',
-      '\t/evil.example',
-      '/\n/evil.example/a',
-      '/\r/evil.example/a',
+      '\t/evil.example/a.png',
+      '/\n/evil.example/a.png',
+      '/\r/evil.example/a.png',
     ];
     for (const url of [...foreign, ...sly, 'data:image/png,a', '']) {
       expect(read(url), JSON.stringify(url)).toBeUndefined();
@@ -583,7 +681,7 @@ describe('панель перерыва', () => {
     const panel = mountPanel(bard.room);
     expect(panel.find('.qol-break').exists()).toBe(false);
 
-    gm.room.open();
+    await gm.room.open();
     await nextTick();
     await panel.findAll('footer button')[1]!.trigger('click');
     expect(panel.text()).toContain('вернулся');
@@ -594,7 +692,7 @@ describe('панель перерыва', () => {
   it('мастер видит отсчёт и меняет ответ за игрока', async () => {
     const { join } = createTable();
     const [gm] = [join('gm', true), join('bard')];
-    gm.room.open();
+    await gm.room.open();
     const panel = mountPanel(gm.room);
     const idle = vi.getTimerCount();
     await panel.findAll('footer button')[0]!.trigger('click');

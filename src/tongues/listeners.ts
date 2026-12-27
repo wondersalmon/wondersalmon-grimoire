@@ -1,3 +1,5 @@
+import { coalesce } from '../shared/coalesce';
+import { isRecord, parseJson } from '../shared/guards';
 import { reportFailure } from '../shared/report';
 import type { ModuleApi } from '../shared/vttg';
 import type { Knowledge } from './knowledge';
@@ -39,18 +41,15 @@ function packToFit(listeners: Listeners) {
 }
 
 function readListeners(value: unknown): Listeners | null {
-  if (typeof value !== 'string' || !value) return null;
-  try {
-    const { users, languages } = JSON.parse(value) as Packed;
-    return Object.fromEntries(
-      Object.entries(languages).map(([id, marks]) => [
-        id,
-        [...marks].flatMap((mark) => users[mark.charCodeAt(0) - 48] ?? []),
-      ]),
-    );
-  } catch {
-    return null;
-  }
+  const packed = parseJson(value);
+  if (!isRecord(packed) || !Array.isArray(packed.users) || !isRecord(packed.languages)) return null;
+  const { users, languages } = packed as unknown as Packed;
+  return Object.fromEntries(
+    Object.entries(languages).map(([id, marks]) => [
+      id,
+      [...String(marks)].flatMap((mark) => users[mark.charCodeAt(0) - 48] ?? []),
+    ]),
+  );
 }
 
 /**
@@ -82,6 +81,8 @@ export function createListeners(
   }
 
   async function publish(): Promise<void> {
+    // Без отметок мастера список вышел бы пустым и на время отобрал бы языки у всех.
+    if (!knowledge.isReady()) return;
     const { value, dropped } = packToFit(knowledge.mapListeners());
     reportDropped(dropped);
     if (value === api.settings.get(SETTING)) return;
@@ -98,30 +99,15 @@ export function createListeners(
     else api.socket.emit('listeners:ask', null, { to: 'gm' });
   };
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onStop(() => clearTimeout(timer));
-  let hasMore = false;
   /**
    * Персонаж меняется пачками, а сбор списка обходит всех. Первую перемену сохраняем сразу:
    * забывший язык не должен читать чужую речь. Остальные — одним разом в конце пачки.
    */
-  function publishSoon(): void {
-    if (timer !== undefined) {
-      hasMore = true;
-      return;
-    }
-    void publish();
-    timer = setTimeout(() => {
-      timer = undefined;
-      if (!hasMore) return;
-      hasMore = false;
-      publishSoon();
-    }, PUBLISH_DELAY);
-  }
+  const publishSoon = coalesce(publish, PUBLISH_DELAY, onStop);
 
   onStop(
     api.socket.on('listeners:ask', () => {
-      if (isGM) void publish();
+      if (isGM) publishSoon();
     }),
   );
   refresh();
@@ -130,10 +116,13 @@ export function createListeners(
     isGM,
     refresh,
     publishSoon,
-    whoKnows(languageId: string): string[] {
-      // Мастер ещё не собрал список: судим по тем, кого видно отсюда.
-      const saved = isGM ? null : readListeners(api.settings.get(SETTING));
-      return (saved ?? knowledge.mapListeners())[languageId] ?? [];
+    /** `null` — мастер ещё не собрал список, и решать не по чему. */
+    whoKnows(languageId: string): string[] | null {
+      if (!isGM) {
+        const saved = readListeners(api.settings.get(SETTING));
+        return saved && (saved[languageId] ?? []);
+      }
+      return knowledge.isReady() ? (knowledge.mapListeners()[languageId] ?? []) : null;
     },
   };
 }

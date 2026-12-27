@@ -70,8 +70,11 @@ export function createReminderStore(api: ModuleApi): ReminderStore {
       return enqueue(async () => {
         const key = PREFIX + id;
         try {
-          if ((await api.storage.get(key)) == null) return 'gone';
-          await api.storage.delete(key);
+          const isGone = (await api.storage.get(key)) == null;
+          if (!isGone) await api.storage.delete(key);
+          // Чтения идут в той же очереди: следующее этой записи уже не найдёт.
+          gone.delete(id);
+          if (isGone) return 'gone';
         } catch (error) {
           gone.delete(id);
           reminders.value = [...reminders.value, reminder];

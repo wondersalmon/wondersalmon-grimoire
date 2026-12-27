@@ -5,7 +5,7 @@ import { withCleanups } from '../shared/scope';
 import { addToToolbar } from '../shared/toolbar';
 import ToolbarButton from '../shared/ToolbarButton.vue';
 import { addToOverlay } from '../shared/sceneOverlay';
-import { createCaption } from '../title/caption';
+import { createCaption } from '../shared/caption/caption';
 import BreakPanel from './BreakPanel.vue';
 import { createBreakRoom } from './breakRoom';
 import { playChime } from './chime';

@@ -1,3 +1,5 @@
+import { isRecord } from '../shared/guards';
+
 export const DEFAULT_KIND = 'humanoid';
 
 interface Kind {
@@ -22,9 +24,6 @@ const KINDS: Readonly<Record<string, Kind>> = {
   undead: { color: 0x430808, names: ['undead', 'нежить'] },
   [DEFAULT_KIND]: { color: 0xa01515, names: [] },
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
 
 /** Тип бывает строкой, списком признаков или объектом вроде `{ value: 'undead' }`. */
 function readNames(value: unknown): string[] {

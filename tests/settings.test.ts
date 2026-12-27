@@ -57,9 +57,8 @@ async function open(changed: Record<string, SettingValue> = {}, tokenCount = 0) 
 describe('окно «Гримуар мастера»', () => {
   it.each([50, 100])('в мире с %i токенами слушает только показанные настройки', async (size) => {
     const { subscribe, change, toggle, press } = await open({}, size);
-    const keys = declared
-      .map(({ key }) => key)
-      .filter((key) => key !== 'listeners' && key !== 'my-reminders');
+    const shown = declared.filter(({ label }) => !label.startsWith('Служебная'));
+    const keys = shown.map(({ key }) => key);
     expect(subscribe).toHaveBeenCalledTimes(keys.length);
     expect(subscribe.mock.calls.map(([key]) => key).sort()).toEqual(keys.sort());
 

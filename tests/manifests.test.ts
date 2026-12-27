@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { bossLook } from '../src/boss-bar/look';
 import { REMOVE_FROM } from '../src/remove-defeated';
 import { listEntries, listGroups, sections } from '../src/sections';
-import { titleLook } from '../src/title/look';
+import { titleLook } from '../src/shared/caption/look';
 import { ringLook } from '../src/turn-ring/look';
 
 interface Manifest {
@@ -66,7 +66,7 @@ describe('настройки «Гримуара мастера»', () => {
   const settings = manifest.settings ?? [];
   const entries = sections.flatMap(listEntries);
   /** Модуль хранит в них данные, в окне настроек их нет. */
-  const SERVICE_KEYS = ['listeners', 'my-reminders'];
+  const SERVICE_KEYS = ['listeners', 'masters', 'pinned-title', 'break', 'my-reminders'];
 
   it('переключатели — это подразделы и функции, каждая один раз', () => {
     const switches = settings.filter(({ type }) => type === 'boolean').map(({ key }) => key);

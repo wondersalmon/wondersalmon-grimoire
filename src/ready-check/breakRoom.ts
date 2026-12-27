@@ -2,17 +2,17 @@ import { shallowRef } from 'vue';
 
 import { withCleanups } from '../shared/scope';
 import type { ModuleApi } from '../shared/vttg';
+import { createBreakMark } from './breakMark';
 import { createGamePause } from './gamePause';
-import { findPortrait, isWorldFile } from './portrait';
+import { findPortrait } from './portrait';
 import {
   type Answer,
   type BreakState,
-  type Ending,
   type Hello,
+  type Mark,
   MAX_PEOPLE,
   type Person,
   readAnswer,
-  readEnding,
   readHello,
   readState,
   type Status,
@@ -34,9 +34,10 @@ const MAX_LEAP = 100;
 export const RESTORE_TIMEOUT = 5000;
 
 /**
- * Держит перерыв одинаковым у всех. Правит его только мастер: игроки присылают
- * ответы, а он рассылает состояние целиком. Копия есть у каждого, поэтому мастер
- * после перезагрузки страницы получает перерыв обратно.
+ * Держит перерыв одинаковым у всех. Начинает и заканчивает его запись мастера в
+ * настройке мира, см. `breakMark.ts`. Отметки идут сокетом: игроки присылают ответы, а
+ * мастер рассылает состояние целиком. Копия есть у каждого, поэтому мастер после
+ * перезагрузки страницы получает перерыв обратно.
  */
 export function createBreakRoom(api: ModuleApi, me: { userId: string; name: string }) {
   const current = shallowRef<Break | null>(null);
@@ -44,8 +45,6 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
   const hello: Hello = { ...me, isGM };
   const pause = createGamePause();
   const worldPause = isGM ? createWorldPause(api) : null;
-  /** Закрытые перерывы: их запоздалые копии ещё могут прийти. */
-  const closed = new Set<string>();
 
   function send(to?: string[]): void {
     const state = current.value;
@@ -77,27 +76,22 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
       return;
     }
     const avatar = findPortrait(api, userId);
-    const person = { userId, name, status, ...(isWorldFile(avatar) && { avatar }) };
+    const person = { userId, name, status, ...(avatar && { avatar }) };
     change({ people: [...people, person] });
   }
 
   function accept(payload: unknown): void {
     const state = readState(payload);
-    if (!state || closed.has(state.id)) return;
+    if (!state || !mark.isActive(state.id)) return;
     const { id, revision, elapsed, remaining, people } = state;
     const now = Date.now();
     const mine = current.value;
-    if (mine?.id === id) {
-      if (mine.revision >= revision) return;
-      if (isGM && revision - mine.revision > MAX_LEAP) return;
-    } else if (mine && (isGM || now - elapsed <= mine.startedAt)) {
-      // Правит мастер, чужим перерывом его не подменить. Игроку верен начатый позже.
-      return;
-    }
+    if (mine && (mine.id !== id || mine.revision >= revision)) return;
+    if (mine && isGM && revision - mine.revision > MAX_LEAP) return;
 
     const endsAt = remaining === null ? null : now + remaining;
     current.value = { id, revision, startedAt: now - elapsed, endsAt, people };
-    if (!isGM && mine?.id !== id) pause.start();
+    if (!isGM && !mine) pause.start();
     // Мастер вернулся: пока его не было, кто-то мог остаться без перерыва.
     if (isGM && !mine) send();
     // Мастер позвал всех: сообщаем, что мы здесь.
@@ -121,29 +115,38 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     if (isGM && answer && answer.breakId === current.value?.id) setPerson(answer);
   }
 
-  function end(id: string, isPaused: boolean): void {
-    closed.add(id);
-    current.value = null;
-    pause.end(isPaused);
-    worldPause?.end(id);
+  function follow(next: Mark | null): void {
+    const mine = current.value;
+    if (mine && !mark.isActive(mine.id)) {
+      const isReplaced = !!next && next.id !== mine.id && !next.isOver;
+      current.value = null;
+      pause.end(next?.id === mine.id && next.isPaused);
+      if (isReplaced) worldPause?.handOver(mine.id, next.id);
+      else worldPause?.end(mine.id);
+    }
+    // Состояние могло прийти раньше записи или мимо нас: просим его ещё раз.
+    if (next && !next.isOver && !current.value) api.socket.emit('break:hello', hello);
   }
 
-  // Перерыв могли закончить без нас или вернуть его некому: пауза не должна остаться.
-  const lostTimer = setTimeout(() => worldPause?.releaseLost(current.value?.id), RESTORE_TIMEOUT);
-
+  let mark!: ReturnType<typeof createBreakMark>;
+  /** Начало перерыва, которое ещё записывается. */
+  let opening: Promise<unknown> = Promise.resolve();
   const stop = withCleanups((onStop) => {
     onStop(() => worldPause?.stop());
     onStop(pause.stop);
+    mark = createBreakMark(api, onStop, follow);
+    const lostTimer = setTimeout(() => {
+      const known = mark.get();
+      // Перерыв могли закончить без нас или вернуть его некому: пауза не должна остаться.
+      worldPause?.releaseLost(current.value?.id);
+      if (isGM && known && !known.isOver && !current.value && !mark.isSaving()) {
+        void mark.save({ ...known, isOver: true }, 'Прошлый перерыв не закончился');
+      }
+    }, RESTORE_TIMEOUT);
     onStop(() => clearTimeout(lostTimer));
     onStop(api.socket.on('break:state', accept));
     onStop(api.socket.on('break:hello', greet));
     onStop(api.socket.on('break:answer', takeAnswer));
-    onStop(
-      api.socket.on('break:end', (payload) => {
-        const ending = readEnding(payload);
-        if (ending && ending.id === current.value?.id) end(ending.id, ending.isPaused);
-      }),
-    );
     // Вошли или перезагрузили страницу посреди перерыва.
     api.socket.emit('break:hello', hello);
   });
@@ -152,12 +155,15 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     current,
     isGM,
     userId: me.userId,
-    open(): void {
-      if (current.value) return;
+    async open(): Promise<void> {
+      if (current.value || mark.isSaving()) return;
       const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       current.value = { id, revision: 0, startedAt: Date.now(), endsAt: null, people: [] };
+      // Не записалось — `follow` уберёт перерыв, которого в мире нет.
+      opening = mark.save({ id, isOver: false, isPaused: false }, 'Перерыв не начался');
       send();
       worldPause?.start(id);
+      await opening;
     },
     /** Свой ответ, а у мастера — ответ любого участника. */
     answer(status: Status, person = me): void {
@@ -171,14 +177,13 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     },
     setCountdown: (minutes: number | null) =>
       change({ endsAt: minutes === null ? null : Date.now() + minutes * 60_000 }),
-    close(): void {
-      if (!current.value) return;
-      const ending: Ending = {
-        id: current.value.id,
-        isPaused: worldPause?.isPausedByGm() ?? false,
-      };
-      api.socket.emit('break:end', ending);
-      end(ending.id, ending.isPaused);
+    async close(): Promise<void> {
+      // Передумали сразу: пока начало не записалось, заканчивать нечего.
+      await opening;
+      if (!current.value || mark.isSaving()) return;
+      const isPaused = worldPause?.isPausedByGm() ?? false;
+      const ending = { id: current.value.id, isOver: true, isPaused };
+      await mark.save(ending, 'Перерыв не закончился');
     },
     stop,
   };

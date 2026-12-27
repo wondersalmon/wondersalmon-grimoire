@@ -1,7 +1,7 @@
 import type { Component } from 'vue';
 
 import type { Feature } from './shared/featureRunner';
-import type { SettingValue } from './shared/vttg';
+import type { SettingValues } from './shared/look';
 import { addSelected } from './add-selected';
 import { attach } from './attach';
 import { blood } from './blood';
@@ -22,9 +22,6 @@ import { tongues } from './tongues';
 import { turnOrigin } from './turn-origin';
 import { turnRing } from './turn-ring';
 import RingSample from './turn-ring/RingSample.vue';
-
-/** Значения настроек по ключам из module.json. */
-export type SettingValues = Readonly<Record<string, SettingValue | undefined>>;
 
 /** Функция в окне настроек. Родное окно VTTG берёт описания из module.json. */
 export interface FeatureEntry {

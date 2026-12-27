@@ -223,8 +223,11 @@ describe('языки', () => {
     expect(setup().send(typed('Привет'))).toBeUndefined();
   });
 
+  /** Список, который собрал мастер. */
+  const listeners = JSON.stringify({ users: ['friend', USER_ID], languages: { elvish: '01' } });
+
   it('настоящий текст получают только те, кто знает язык', () => {
-    const { speak, send } = setup();
+    const { speak, send } = setup({ settings: { listeners } });
     expect(speak('эльф')).toBeUndefined();
     const sent = send(typed('У мельницы')) as OutgoingMessage;
     expect(sent.content).toBe('У мельницы <em><em><em>Эльфийский</em></em></em>');
@@ -363,11 +366,11 @@ describe('языки', () => {
   });
 
   it('игрок верит списку мастера: чужих персонажей он может не видеть', () => {
-    const listeners = JSON.stringify({
+    const shared = JSON.stringify({
       users: [USER_ID, 'friend', 'hidden'],
       languages: { elvish: '012' },
     });
-    const { speak, send, receive } = setup({ settings: { listeners } });
+    const { speak, send, receive } = setup({ settings: { listeners: shared } });
     speak('Эльфийский');
     // Сокетом список мог бы прислать любой игрок.
     receive('listeners', { elvish: ['spy'] });
@@ -383,10 +386,10 @@ describe('языки', () => {
     expect(calls).toHaveLength(1);
     languages.known.ranger = [];
     receive('listeners:ask', null);
-    expect(calls).toHaveLength(2);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
   });
 
-  it('первую перемену у персонажей мастер сохраняет сразу, остальные одним разом', () => {
+  it('первую перемену у персонажей мастер сохраняет сразу, остальные одним разом', async () => {
     vi.useFakeTimers();
     const { emit, calls, languages } = setup({ isGM: true });
     const count = calls.length;
@@ -401,11 +404,11 @@ describe('языки', () => {
     change([]);
     change(languages.all);
     expect(calls).toHaveLength(count + 1);
-    vi.advanceTimersByTime(PUBLISH_DELAY);
+    await vi.advanceTimersByTimeAsync(PUBLISH_DELAY);
     expect(calls).toHaveLength(count + 2);
     change([]);
     stop();
-    vi.advanceTimersByTime(PUBLISH_DELAY);
+    await vi.advanceTimersByTimeAsync(PUBLISH_DELAY);
     expect(calls).toHaveLength(count + 2);
     vi.useRealTimers();
   });
@@ -492,13 +495,16 @@ describe('языки', () => {
     expect(whoReads('Язык 0')).toEqual([]);
   });
 
-  it.each(['{"elvish":["spy"]}', '{"users":["spy"],"lang', '[]', 'null'])(
+  it.each(['', '{"elvish":["spy"]}', '{"users":["spy"],"lang', '[]', 'null'])(
     'испорченному списку не верит: %s',
     (listeners) => {
-      const { speak, send } = setup({ settings: { listeners } });
+      const { speak, send, notices, calls } = setup({ settings: { listeners } });
       speak('Эльфийский');
-      const sent = send(typed('У мельницы')) as OutgoingMessage;
-      expect(sent.restrictedContent!.userIds.sort()).toEqual(['friend', USER_ID]);
+      calls.length = 0;
+      // Угадывать получателей нельзя: текст остаётся у автора, а мастера просим о списке.
+      expect(send(typed('У мельницы'))).toBe(false);
+      expect(notices).toEqual([expect.stringContaining('Ещё неизвестно')]);
+      expect(calls).toEqual([['socket.emit', 'listeners:ask', null, { to: 'gm' }]]);
     },
   );
 
@@ -576,6 +582,72 @@ describe('языки', () => {
     form.unmount();
   });
 
+  describe('свой список', () => {
+    const settings = { languages: 'Эльфийский' };
+    const ranger = { kind: 'actor', id: 'ranger' } as const;
+    const readSaved = (settings: Record<string, SettingValue>) =>
+      settings.listeners && (JSON.parse(settings.listeners as string) as { users: string[] }).users;
+
+    it('язык, который владелец персонажа вписал себе сам, речь не открывает', async () => {
+      const world: Record<string, SettingValue> = { ...settings };
+      const fake = setup({ isGM: true, own: true, settings: world });
+      await flushPromises();
+      expect(readSaved(world)).toEqual([]);
+      await fake.api.moduleData.set(ranger, 'languages', ['эльфийский']);
+      fake.emit('actor:updated', fake.entities[1]!);
+      await flushPromises();
+      expect(readSaved(world)).toEqual([]);
+      fake.speak('эльф');
+      const sent = fake.send(typed('Засада')) as OutgoingMessage;
+      expect(sent.restrictedContent!.userIds).toEqual([]);
+    });
+
+    it('отметки из прежней версии переносит один раз и просит проверить', async () => {
+      const world: Record<string, SettingValue> = { ...settings };
+      const fake = createApi(world);
+      fake.entities.push({ id: 'ranger', name: 'Следопыт', ownerIds: ['friend'] });
+      await fake.api.moduleData.set(ranger, 'languages', ['эльфийский']);
+      stop = startTongues(fake.api);
+      await flushPromises();
+      expect(readSaved(world)).toEqual(['friend']);
+      expect(fake.notices).toEqual([expect.stringContaining('Следопыт')]);
+
+      stop();
+      fake.notices.length = 0;
+      fake.entities.push({ id: 'spy', name: 'Шпион', ownerIds: ['spy'] });
+      await fake.api.moduleData.set({ kind: 'actor', id: 'spy' }, 'languages', ['эльфийский']);
+      stop = startTongues(fake.api);
+      await flushPromises();
+      expect(readSaved(world)).toEqual(['friend']);
+      expect(fake.notices).toEqual([]);
+    });
+
+    it('забытый язык не читается, даже если копия на персонаже не сохранилась', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const world: Record<string, SettingValue> = { ...settings };
+      const fake = setup({ isGM: true, own: true, settings: world });
+      fake.stored.set('languages:ranger', ['эльфийский']);
+      fake.receive('languages:changed', null);
+      await vi.waitFor(() => expect(readSaved(world)).toEqual(['friend']));
+      fake.api.moduleData.set = () => Promise.reject(new Error('Нет связи'));
+      await fake.menu.get('languages')!.onSelect({ entityId: 'ranger' });
+      const { props } = fake.modals.get('modal')!;
+      await (props as { onSave: (ids: string[]) => Promise<void> }).onSave([]);
+      await vi.waitFor(() => expect(readSaved(world)).toEqual([]));
+      vi.restoreAllMocks();
+    });
+
+    it('правку другого мастера подхватывает', async () => {
+      const world: Record<string, SettingValue> = { ...settings };
+      const fake = setup({ isGM: true, own: true, settings: world });
+      await flushPromises();
+      fake.stored.set('languages:ranger', ['эльфийский']);
+      fake.receive('languages:changed', null);
+      await flushPromises();
+      expect(readSaved(world)).toEqual(['friend']);
+    });
+  });
+
   it('окно языков закрывается без изменений и остаётся открытым при отказе', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const settings = { languages: 'Эльфийский' };
@@ -596,6 +668,12 @@ describe('языки', () => {
     fake.api.moduleData.set = () => Promise.reject(new Error('Нет связи'));
     await save();
     expect(fake.modals.size).toBe(1);
+    // Настоящая отметка уже сменилась, не дошла только копия для игрока.
+    expect(fake.notices.at(-1)).toBe(
+      'Игрок пока видит прежние языки. Сохраните ещё раз: Нет связи',
+    );
+    fake.api.storage.set = () => Promise.reject(new Error('Нет связи'));
+    await save();
     expect(fake.notices.at(-1)).toBe('Языки не сохранились: Нет связи');
     fake.api.moduleData.set = set;
     vi.restoreAllMocks();

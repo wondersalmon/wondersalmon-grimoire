@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ShallowRef } from 'vue';
 
-import AppIcon from '../shared/AppIcon.vue';
+import AppIcon from '../AppIcon.vue';
 import { FADE, type Shown } from './caption';
 
 defineProps<{
