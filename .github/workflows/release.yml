@@ -16,29 +16,53 @@ jobs:
   check:
     uses: ./.github/workflows/ci.yml
 
-  publish:
+  # Запускает код репозитория, поэтому писать не может.
+  prepare:
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Метка продолжает main
         run: git merge-base --is-ancestor origin/main "$GITHUB_SHA"
-      # Архив собрало задание check. Здесь токен может писать, поэтому чужой код не запускаем.
+      # Архив собрало задание check.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wondersalmon-grimoire-${{ github.sha }}
           path: dist
       - name: Сверить версию и взять описание из списка изменений
         run: node scripts/release.mjs check "$GITHUB_REF_NAME"
+      - name: Сложить файлы релиза
+        run: |
+          mkdir release
+          cp dist/wondersalmon-grimoire.zip dist/notes.md module.json release/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.sha }}
+          path: release
+          if-no-files-found: error
+          retention-days: 14
+
+  # Может писать, поэтому репозиторий не скачивает и его код не запускает.
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.sha }}
+          path: release
       - name: Проверить файлы и опубликовать релиз
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           # Список включает черновики и отличает отсутствие релиза от ошибки GitHub.
           tag="$GITHUB_REF_NAME"
@@ -46,7 +70,7 @@ jobs:
             --jq ".[] | select(.tag_name == \"$tag\") | .draft")
           case "$state" in
             '')
-              gh release create "$tag" --draft --verify-tag --title "$tag" --notes-file dist/notes.md
+              gh release create "$tag" --draft --verify-tag --title "$tag" --notes-file release/notes.md
               state=true
               ;;
             true|false) ;;
@@ -66,7 +90,7 @@ jobs:
 
           # Сначала сверяем все имеющиеся файлы, затем загружаем недостающие.
           missing=()
-          for file in dist/wondersalmon-grimoire.zip module.json; do
+          for file in release/wondersalmon-grimoire.zip release/module.json; do
             if grep -Fxq -- "${file##*/}" <<< "$assets"; then
               verify_asset "$file"
             else
@@ -77,7 +101,18 @@ jobs:
             gh release upload "$tag" "${missing[@]}"
             for file in "${missing[@]}"; do verify_asset "$file"; done
           fi
+          # Пока шла сборка, main могла уйти вперёд: тогда релиз остаётся черновиком.
+          relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          case "$relation" in
+            ahead|identical) ;;
+            *)
+              echo "Метка не продолжает main: $relation" >&2
+              exit 1
+              ;;
+          esac
           if [ "$state" = true ]; then gh release edit "$tag" --draft=false; fi
       # На main ведёт ссылка на манифест: раньше релиза его обновлять нельзя.
       - name: Обновить main
-        run: git push origin "$GITHUB_SHA:refs/heads/main"
+        run: |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" \
+            -f sha="$GITHUB_SHA" -F force=false --silent
