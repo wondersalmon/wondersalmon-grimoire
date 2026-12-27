@@ -1,5 +1,5 @@
-import type { ModuleApi } from '../shared/vttg';
-import { getWorldStore } from '../worldStore';
+import type { ModuleApi } from './vttg';
+import { getWorldStore } from './worldStore';
 
 const MAX_LENGTH = 100;
 

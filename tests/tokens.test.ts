@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { attach } from '../src/attach';
 import { gather } from '../src/gather';
-import { findPlaces } from '../src/gather/places';
-import { REDRAW_DELAY } from '../src/tokenMover';
+import { findPlaces } from '../src/shared/places';
+import { createTokenMover, REDRAW_DELAY } from '../src/shared/tokenMover';
 import type { Feature } from '../src/shared/featureRunner';
 import { createApi } from './fakeApi';
 
@@ -166,6 +166,45 @@ describe('прикрепление', () => {
     expect(calls[0]!.at(-1)).toEqual({ animate: false, floorId: 'attic' });
   });
 
+  it.each([50, 100])(
+    'читает список один раз на токен при смене этажа группой из %i токенов',
+    async (size) => {
+      vi.useFakeTimers();
+      try {
+        const fake = setup([attach]);
+        for (let i = 0; i < size; i++) fake.add(`token-${i}`, 0);
+        const readScene = vi.spyOn(fake.api.scene, 'getCurrentScene');
+        for (let i = 0; i < size; i++) {
+          const id = `token-${i}`;
+          fake.emit('token:moved', 'scene', id, { x: 100, y: 0 }, { x: 0, y: 0 });
+          fake.moveToken(id, { x: 100, y: 0, floorId: 'attic' });
+          fake.emit('token:floor-changed', 'scene', id, 'attic');
+          await vi.advanceTimersByTimeAsync(20);
+        }
+        expect(readScene).toHaveBeenCalledTimes(size);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('ведёт цепочку на другой этаж без дополнительного таймера', async () => {
+    const fake = await linked();
+    fake.add('bag', 200);
+    fake.select('bag');
+    await fake.menu.get('attach')!.onSelect(fake.context('rider'));
+
+    const walk = fake.walk('horse', 300, 0, { floorId: 'attic' });
+    fake.emit('token:floor-changed', 'scene', 'horse', 'attic');
+    await walk;
+    expect(fake.api.scene.getCurrentScene()!.tokens).toMatchObject([
+      { id: 'horse', x: 300, floorId: 'attic' },
+      { id: 'rider', x: 350, floorId: 'attic' },
+      { id: 'bag', x: 400, floorId: 'attic' },
+    ]);
+    expect(fake.calls.filter(([call]) => call === 'tokens.move')).toHaveLength(2);
+  });
+
   it('открепляется', async () => {
     const { menu, walk, where, context } = await linked();
     expect(menu.get('detach')!.isVisible!(context('horse'))).toBe(false);
@@ -207,20 +246,23 @@ describe('прикрепление', () => {
     return [to![0]! - from![0]!, to![1]! - from![1]!];
   };
 
-  it.each([false, true])('собранный без носителя едет за ним с нового места, отставание %s', async (lag) => {
-    const fake = setup([attach, gather], true, lag);
-    fake.openFloor('gather-grid');
-    fake.add('boat', 100);
-    fake.add('crew', 150);
-    fake.select('crew');
-    await fake.menu.get('attach')!.onSelect(fake.context('boat'));
+  it.each([false, true])(
+    'собранный без носителя едет за ним с нового места, отставание %s',
+    async (lag) => {
+      const fake = setup([attach, gather], true, lag);
+      fake.openFloor('gather-grid');
+      fake.add('boat', 100);
+      fake.add('crew', 150);
+      fake.select('crew');
+      await fake.menu.get('attach')!.onSelect(fake.context('boat'));
 
-    await gatherAt(fake, ['crew'], 525, 25);
-    expect(fake.where('crew')).toEqual([500, 0]);
-    await fake.walk('boat', 200);
-    await settle();
-    expect(fake.where('crew')).toEqual([600, 0]);
-  });
+      await gatherAt(fake, ['crew'], 525, 25);
+      expect(fake.where('crew')).toEqual([500, 0]);
+      await fake.walk('boat', 200);
+      await settle();
+      expect(fake.where('crew')).toEqual([600, 0]);
+    },
+  );
 
   it('едет за носителем, даже если перед этим их только что собрали', async () => {
     const fake = setup([attach, gather], true, true);
@@ -268,5 +310,45 @@ describe('прикрепление', () => {
     select('horse');
     expect(menu.get('attach')!.isVisible!(context('bag'))).toBe(false);
     expect(menu.get('attach')!.isVisible!(context('horse'))).toBe(false);
+  });
+
+  it('отказ у одного не мешает прикрепить остальных, а об откреплении сообщает', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fake = setup([attach]);
+    for (const [index, id] of ['horse', 'a', 'b', 'c'].entries()) fake.add(id, index * 100);
+    fake.select('a', 'b', 'c');
+    const { set } = fake.api.moduleData;
+    fake.api.moduleData.set = (target, ...rest) =>
+      JSON.stringify(target).includes('"b"')
+        ? Promise.reject(new Error('Нет связи'))
+        : set(target, ...rest);
+    await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+    const isLinked = (id: string) => fake.menu.get('detach')!.isVisible!(fake.context(id));
+    expect(['a', 'b', 'c'].map(isLinked)).toEqual([true, false, true]);
+    expect(fake.notices).toEqual(['Не удалось прикрепить: 1 из 3: Нет связи']);
+
+    fake.api.moduleData.delete = () => Promise.reject(new Error('Нет связи'));
+    await fake.menu.get('detach')!.onSelect(fake.context('a'));
+    expect(fake.notices.at(-1)).toBe('Не удалось открепить токен: Нет связи');
+    vi.restoreAllMocks();
+  });
+});
+
+describe('перерисовка после переноса', () => {
+  it('у каждой сцены своя', () => {
+    vi.useFakeTimers();
+    const { api, add, calls } = setup([]);
+    add('a', 0);
+    const mover = createTokenMover(api, 'test');
+    const token = api.scene.getCurrentScene()!.tokens[0]!;
+    mover.move('scene', token, { x: 100, y: 0 }, { animate: false });
+    vi.advanceTimersByTime(REDRAW_DELAY - 100);
+    // Перенос на другой сцене не откладывает первый и не забирает его токены.
+    mover.move('other', token, { x: 0, y: 0 }, { animate: false });
+    calls.length = 0;
+    vi.advanceTimersByTime(100);
+    expect(calls.map(([name, sceneId]) => [name, sceneId])).toEqual([['tokens.move', 'scene']]);
+    mover.stop();
+    vi.useRealTimers();
   });
 });

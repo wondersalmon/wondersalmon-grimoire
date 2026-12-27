@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { addSelected } from '../src/add-selected';
 import { removeDefeated } from '../src/remove-defeated';
+import { joinCombat } from '../src/squad/combat';
 import { turnOrigin } from '../src/turn-origin';
 import {
   describePath,
@@ -15,7 +16,7 @@ import {
   WITHIN_SPEED,
 } from '../src/turn-origin/path';
 import { turnRing } from '../src/turn-ring';
-import { findNextEntry } from '../src/turnOrder';
+import { findNextEntry } from '../src/shared/turnOrder';
 import type { CombatEntry, Encounter } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
@@ -47,7 +48,10 @@ const health = (id: string, current: number) => ({
 });
 
 const place = (id: string, x = 0) =>
-  [{ sceneId: 'scene', tokenId: `token-${id}` }, { x, y: 0, actorId: id }] as const;
+  [
+    { sceneId: 'scene', tokenId: `token-${id}` },
+    { x, y: 0, actorId: id },
+  ] as const;
 
 let stop = () => {};
 afterEach(() => stop());
@@ -111,7 +115,11 @@ describe('твой ход', () => {
     change('turn-ring-width', 'thick');
     await nextTick();
     expect(drawn[0]!.strokeLook).toEqual({ color: '#ff8a70', width: 8 });
-    for (const [shape, strokes] of [['double', 2], ['glow', 3], ['square', 1]] as const) {
+    for (const [shape, strokes] of [
+      ['double', 2],
+      ['glow', 3],
+      ['square', 1],
+    ] as const) {
       change('turn-ring-shape', shape);
       await nextTick();
       expect(drawn[0]!.strokes).toBe(strokes);
@@ -213,6 +221,69 @@ describe('путь за ход', () => {
     expect(isShown()).toBe(false);
   });
 
+  it.each([50, 100])('не стирает путь из-за соседей на сцене с %i токенами', (size) => {
+    const fake = createApi();
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    for (let i = 1; i < size; i++) fake.addToken(...place(`other-${i}`));
+    const { visible } = fake.openFloor('turn-origin');
+    fake.setEncounter(encounter(0));
+    fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
+    const outline = visible()[0]!;
+    const clear = vi.spyOn(outline, 'clear');
+    for (let i = 1; i < size; i++) {
+      const id = `token-other-${i}`;
+      fake.api.tokens.move('scene', id, { x: 125, y: 25 });
+      fake.emit('token:floor-changed', 'scene', id, 'attic');
+      fake.removeToken(id);
+      fake.emit('token:deleted', 'scene', id);
+    }
+    expect(outline.strokes).toBeGreaterThan(0);
+    expect(clear).toHaveBeenCalledTimes(0);
+
+    fake.removeToken('token-ogre');
+    fake.emit('token:deleted', 'scene', 'token-ogre');
+    expect(outline.strokes).toBe(0);
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('убирает контур при возврате, даже если сцена ещё хранит старые координаты', () => {
+    vi.useFakeTimers();
+    try {
+      const fake = createApi({}, { hasLag: true });
+      stop = turnOrigin.start(fake.api);
+      fake.addToken(...place('ogre'));
+      const { visible } = fake.openFloor('turn-origin');
+      fake.setEncounter(encounter(0));
+      fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
+      vi.runOnlyPendingTimers();
+      expect(visible()[0]!.strokes).toBeGreaterThan(0);
+      fake.api.tokens.move('scene', 'token-ogre', { x: 25, y: 25 });
+      vi.runOnlyPendingTimers();
+      expect(visible()[0]!.strokes).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('возвращает путь, когда ходящий токен снова появляется на сцене', () => {
+    const fake = createApi();
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    const { visible } = fake.openFloor('turn-origin');
+    fake.setEncounter(encounter(0));
+    fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
+    const outline = visible()[0]!;
+    expect(outline.polygons).toHaveLength(1);
+
+    fake.removeToken('token-ogre');
+    fake.emit('token:deleted', 'scene', 'token-ogre');
+    expect(outline.polygons).toHaveLength(0);
+
+    fake.addToken(...place('ogre', 100));
+    expect(outline.polygons).toHaveLength(1);
+  });
+
   it('пропадает с концом боя', () => {
     const { setEncounter, emit, walk, isShown } = setup();
     setEncounter(encounter(0));
@@ -305,13 +376,19 @@ describe('путь за ход', () => {
       return labels[0]!.visible ? labels[0]!.text : null;
     };
     fake.setEncounter(encounter(0));
-    expect([go(4, 0), go(6, 9000), go(4, 9000), go(0, 9000)]).toEqual(
-      ['20 фт', '30 фт', '40 фт', '60 фт'],
-    );
+    expect([go(4, 0), go(6, 9000), go(4, 9000), go(0, 9000)]).toEqual([
+      '20 фт',
+      '30 фт',
+      '40 фт',
+      '60 фт',
+    ]);
     // Промахнулся и отменил два раза подряд.
-    expect([go(2, 9000), go(3, 9000), go(2, 1000), go(0, 1000)]).toEqual(
-      ['70 фт', '75 фт', '70 фт', '60 фт'],
-    );
+    expect([go(2, 9000), go(3, 9000), go(2, 1000), go(0, 1000)]).toEqual([
+      '70 фт',
+      '75 фт',
+      '70 фт',
+      '60 фт',
+    ]);
     fake.setEncounter(encounter(1));
     fake.setEncounter(encounter(0, { round: 2 }));
     expect([go(5, 9000), go(0, 1000)]).toEqual(['25 фт', null]);
@@ -355,7 +432,9 @@ describe('клетки и подпись пути', () => {
   it('скорость берёт самую большую и переводит в клетки', () => {
     expect(readSpeed(mover({ walk: 30, fly: 60, units: 'ft' }), grid)).toBe(12);
     expect(readSpeed(mover({ walk: 9, units: 'm' }), grid)).toBeCloseTo(6);
-    expect(readSpeed(mover({ walk: 30, units: 'ft' }), { ...grid, units: 'm', scale: 1.5 })).toBeCloseTo(6);
+    expect(
+      readSpeed(mover({ walk: 30, units: 'ft' }), { ...grid, units: 'm', scale: 1.5 }),
+    ).toBeCloseTo(6);
   });
 
   it.each([
@@ -370,7 +449,13 @@ describe('клетки и подпись пути', () => {
   });
 
   const trace = (places: Array<{ x: number; y: number }>, size = 50, speed: number | null = 6) =>
-    tracePath(places.map((it) => ({ ...it, floorId: 'base' })), size, speed, grid, 'base');
+    tracePath(
+      places.map((it) => ({ ...it, floorId: 'base' })),
+      size,
+      speed,
+      grid,
+      'base',
+    );
 
   it('цвет клеток меняется посреди перехода и копится за весь ход', () => {
     const cells = trace(line(0, 4, 14));
@@ -389,9 +474,14 @@ describe('клетки и подпись пути', () => {
 
   it('большой токен занимает все свои клетки, без скорости цвета нет', () => {
     const cells = trace(line(0, 1), 100, null);
-    expect(cells.map(({ x, y }) => `${x / 50}:${y / 50}`).sort()).toEqual(
-      ['0:0', '0:1', '1:0', '1:1', '2:0', '2:1'],
-    );
+    expect(cells.map(({ x, y }) => `${x / 50}:${y / 50}`).sort()).toEqual([
+      '0:0',
+      '0:1',
+      '1:0',
+      '1:1',
+      '2:0',
+      '2:1',
+    ]);
     expect(cells.every(({ color }) => color === null)).toBe(true);
   });
 
@@ -399,7 +489,10 @@ describe('клетки и подпись пути', () => {
     const at = (x: number, floorId: string) => ({ x, y: 10, floorId });
     const places = [at(10, 'base'), at(60, 'base'), at(60, 'attic'), at(110, 'attic')];
     const cells = tracePath(places, 50, null, { ...grid, offsetX: 10, offsetY: 10 }, 'attic');
-    expect(cells.map(({ x, y }) => [x, y])).toEqual([[60, 10], [110, 10]]);
+    expect(cells.map(({ x, y }) => [x, y])).toEqual([
+      [60, 10],
+      [110, 10],
+    ]);
   });
 
   it.each([
@@ -418,7 +511,10 @@ describe('клетки и подпись пути', () => {
   });
 
   it('ровно на скорости ещё зелёный, диагональ — одна клетка', () => {
-    const cells = trace([{ x: 0, y: 0 }, { x: 300, y: 300 }]);
+    const cells = trace([
+      { x: 0, y: 0 },
+      { x: 300, y: 300 },
+    ]);
     expect(cells).toHaveLength(7);
     expect(new Set(cells.map(({ color }) => color))).toEqual(new Set([WITHIN_SPEED]));
   });
@@ -431,29 +527,104 @@ describe('выделенных в бой', () => {
     for (const id of ['hero', 'ogre', 'rat']) fake.addToken(...place(id));
     const press = () => fake.keys.get('b')!.handler();
     const select = (...ids: string[]) =>
-      fake.emit('token:selected', 'scene', ids.map((id) => `token-${id}`));
+      fake.emit(
+        'token:selected',
+        'scene',
+        ids.map((id) => `token-${id}`),
+      );
     return { ...fake, press, select };
   }
 
-  it('добавляет в идущий бой только новых', () => {
-    const { setEncounter, select, press, calls } = setup();
+  const entry = (actorId: string) => ({ ...ogre, actorId });
+
+  it('добавляет в идущий бой только новых и сообщает, когда они там', async () => {
+    const { setEncounter, select, press, calls, notices } = setup();
     setEncounter(encounter(0, { entries: [ogre] }));
     select('ogre', 'hero');
     press();
+    await flushPromises();
     expect(calls).toEqual([['combat.add', ['hero']]]);
+    expect(notices).toEqual([]);
+    setEncounter(encounter(0, { entries: [ogre, entry('hero')] }));
+    await flushPromises();
+    expect(notices).toEqual(['Добавлено в бой: Участников: 1']);
   });
 
-  it('сначала начинает бой, если его нет', () => {
-    const { setEncounter, emit, select, press, calls } = setup();
+  it('сначала начинает бой, если его нет', async () => {
+    const { setEncounter, select, press, calls } = setup();
     select('hero', 'rat');
     press();
     expect(calls).toEqual([['combat.start']]);
-    const fight = encounter(-1, { entries: [] });
-    setEncounter(fight);
-    emit('combat:started', fight);
-    expect(calls[1]).toEqual(['combat.add', ['hero', 'rat']]);
-    emit('combat:started', fight);
+    // `combat:started` приходит не всегда.
+    setEncounter(encounter(-1, { entries: [] }));
+    await flushPromises();
+    expect(calls.slice(1)).toEqual([['combat.add', ['hero', 'rat']]]);
+  });
+
+  it('нажатия до ответа сервера складывает, а бой начинает один раз', async () => {
+    const { setEncounter, select, press, calls } = setup();
+    select('hero');
+    press();
+    select('rat');
+    press();
+    setEncounter(encounter(-1, { entries: [] }));
+    await flushPromises();
+    expect(calls).toEqual([['combat.start'], ['combat.add', ['hero', 'rat']]]);
+
+    // Нажатие, пока сервер добавляет прежних.
+    select('ogre');
+    press();
+    await flushPromises();
     expect(calls).toHaveLength(2);
+    setEncounter(encounter(-1, { entries: [entry('hero'), entry('rat')] }));
+    await flushPromises();
+    expect(calls.at(-1)).toEqual(['combat.add', ['ogre']]);
+  });
+
+  it('вместе с отрядом бой начинает один раз', async () => {
+    const { api, select, press, setEncounter, calls } = setup();
+    select('hero');
+    press();
+    const joining = joinCombat(api, ['copy'], new AbortController().signal);
+    setEncounter(encounter(-1, { entries: [] }));
+    await flushPromises();
+    setEncounter(encounter(-1, { entries: [entry('hero'), entry('copy')] }));
+    expect(await joining).toBe(0);
+    expect(calls.map(([name]) => name)).toEqual([
+      'combat.start',
+      'combat.add',
+      'combat.add',
+      'combat.roll',
+    ]);
+  });
+
+  it('говорит, если сервер не ответил, и потом пробует снова', async () => {
+    vi.useFakeTimers();
+    const { select, press, setEncounter, calls, notices, hooks } = setup();
+    const before = hooks.size;
+    select('hero');
+    press();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(notices).toEqual(['Бой не начался: Сервер не ответил. Попробуйте ещё раз']);
+    expect(hooks.size).toBe(before);
+    press();
+    expect(calls).toEqual([['combat.start'], ['combat.start']]);
+
+    setEncounter(encounter(-1, { entries: [] }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(notices.at(-1)).toContain('Не все попали в бой: Сервер подтвердил 0 из 1');
+    vi.useRealTimers();
+  });
+
+  it('выключенная посреди ожидания никого не добавляет', async () => {
+    const { select, press, setEncounter, calls, notices, hooks } = setup();
+    select('hero');
+    press();
+    stop();
+    expect(hooks.size).toBe(0);
+    setEncounter(encounter(-1, { entries: [] }));
+    await flushPromises();
+    expect([calls, notices]).toEqual([[['combat.start']], []]);
   });
 
   it('без выделения подсказывает, что делать', () => {
@@ -463,7 +634,7 @@ describe('выделенных в бой', () => {
     expect(notices).toEqual(['Сначала выделите токены']);
   });
 
-  it('показывает причину отказа', () => {
+  it('показывает причину отказа', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { api, select, press, notices } = setup();
     api.combat.start = () => {
@@ -471,6 +642,7 @@ describe('выделенных в бой', () => {
     };
     select('hero');
     press();
+    await flushPromises();
     expect(notices).toEqual(['Не удалось добавить в бой: Недостаточно прав']);
     vi.restoreAllMocks();
   });
@@ -478,19 +650,21 @@ describe('выделенных в бой', () => {
   describe('пункт меню', () => {
     const context = (id: string) => ({ sceneId: 'scene', tokenId: `token-${id}` });
 
-    it('добавляет всех выделенных, если нажали по одному из них', () => {
+    it('добавляет всех выделенных, если нажали по одному из них', async () => {
       const { setEncounter, select, menu, calls } = setup();
       setEncounter(encounter(0, { entries: [ogre] }));
       select('hero', 'rat');
       void menu.get('add-to-combat')!.onSelect(context('rat'));
+      await flushPromises();
       expect(calls).toEqual([['combat.add', ['hero', 'rat']]]);
     });
 
-    it('токен вне выделения добавляет один', () => {
+    it('токен вне выделения добавляет один', async () => {
       const { setEncounter, select, menu, calls } = setup();
       setEncounter(encounter(0, { entries: [ogre] }));
       select('hero');
       void menu.get('add-to-combat')!.onSelect(context('rat'));
+      await flushPromises();
       expect(calls).toEqual([['combat.add', ['rat']]]);
     });
 
@@ -522,10 +696,11 @@ describe('выбывшие', () => {
   }
 
   it('кнопка убирает выбывших существ, но не персонажей игроков', async () => {
-    const { setEncounter, probe, slots, calls, notices } = await setup();
+    const { setEncounter, probe, slots, calls, notices, change } = await setup();
     expect(slots.has('toolbar:buttons')).toBe(false);
     setEncounter(encounter(0));
     await nextTick();
+    change('remove-defeated-from', 'scene');
     const button = mount(slots.get('toolbar:buttons')!).get('button');
     await button.trigger('click');
     expect(notices.at(-1)).toContain('Выбывших существ не видно');
@@ -549,16 +724,58 @@ describe('выбывшие', () => {
     ]);
   });
 
-  it('по настройке убирает только из боя', async () => {
-    const { setEncounter, probe, slots, calls, change } = await setup();
+  it('пока не попросили, токены со сцены не трогает', async () => {
+    const { setEncounter, probe, slots, calls } = await setup();
     setEncounter(encounter(0));
-    change('remove-defeated-from', 'combat');
     probe('ogre', 0);
     await nextTick();
     const button = mount(slots.get('toolbar:buttons')!).get('button');
     expect(button.attributes('aria-label')).toBe('Убрать выбывших из боя: 1');
     await button.trigger('click');
     expect(calls).toEqual([['combat.remove', 'ogre']]);
+  });
+
+  it.each([
+    ['участника', 'combat', 'ogre'],
+    ['токена', 'tokens', 'token-ogre'],
+  ] as const)('отказ у одного %s не мешает остальным', async (_, owner, refused) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { api, setEncounter, probe, slots, calls, notices, change } = await setup();
+    const { remove } = api[owner] as { remove(...args: string[]): void };
+    (api[owner] as { remove(...args: string[]): void }).remove = (...args) => {
+      if (args.includes(refused)) throw new Error('Нет связи');
+      remove(...args);
+    };
+    setEncounter(encounter(0));
+    change('remove-defeated-from', 'scene');
+    probe('ogre', 0);
+    probe('rat', 0);
+    await nextTick();
+    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    expect(calls).toContainEqual(['combat.remove', 'rat']);
+    expect(calls).toContainEqual(['tokens.remove', 'scene', 'token-rat']);
+    expect(calls).not.toContainEqual(['tokens.remove', 'scene', 'token-ogre']);
+    expect(notices.at(-1)).toBe('Не удалось убрать: 1 из 2: Нет связи');
+    vi.restoreAllMocks();
+  });
+
+  it('отказ на одном токене не оставляет другие токены того же существа', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { api, addToken, setEncounter, probe, slots, calls, notices, change } = await setup();
+    addToken({ sceneId: 'scene', tokenId: 'twin' }, { x: 0, y: 0, actorId: 'ogre' });
+    const { remove } = api.tokens;
+    api.tokens.remove = (sceneId, tokenId) => {
+      if (tokenId === 'token-ogre') throw new Error('Нет связи');
+      return remove(sceneId, tokenId);
+    };
+    setEncounter(encounter(0));
+    change('remove-defeated-from', 'scene');
+    probe('ogre', 0);
+    await nextTick();
+    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    expect(calls).toContainEqual(['tokens.remove', 'scene', 'twin']);
+    expect(notices.at(-1)).toBe('Не удалось убрать: 1 из 1: Нет связи');
+    vi.restoreAllMocks();
   });
 
   it('кнопка пропадает, когда бой кончился', async () => {

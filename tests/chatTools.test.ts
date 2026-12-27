@@ -4,7 +4,7 @@ import { nextTick } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { chatToJournal } from '../src/chat-to-journal';
-import { toNoteLine, toPlainText } from '../src/chat-to-journal/noteText';
+import { hasText, toNoteLine, toPlainText } from '../src/chat-to-journal/noteText';
 import { title } from '../src/title';
 import { FADE } from '../src/title/caption';
 import type { ChatMessage } from '../src/shared/vttg';
@@ -134,7 +134,9 @@ describe('титр', () => {
   describe('закрепление', () => {
     const pin = () => document.querySelector<HTMLButtonElement>('.qol-title__pin');
     const sent = (calls: unknown[][]) =>
-      calls.filter(([name, event]) => name === 'socket.emit' && event === 'title:pin').map((it) => it[2]);
+      calls
+        .filter(([name, event]) => name === 'socket.emit' && event === 'title:pin')
+        .map((it) => it[2]);
     const moduleData = { 'wondersalmon-grimoire': { title: true } };
     const message = { id: 'm1', type: 'text', content: 'Глава первая', moduleData } as never;
 
@@ -240,7 +242,9 @@ describe('текст для журнала', () => {
   it('разметку чата переводит в обычный текст', () => {
     expect(toPlainText('<p>Раз <b>два</b></p><p>три<br>четыре</p>')).toBe('Раз два\nтри\nчетыре');
     expect(toPlainText('<script>alert(1)</script>Да')).toBe('Да');
-    expect(toPlainText('ᚠᚢ <em><em><em>Незнакомый язык</em></em></em>')).toBe('ᚠᚢ (Незнакомый язык)');
+    expect(toPlainText('ᚠᚢ <em><em><em>Незнакомый язык</em></em></em>')).toBe(
+      'ᚠᚢ (Незнакомый язык)',
+    );
     expect(toPlainText('<em>Я <em>тихо</em> говорю</em>')).toBe('Я тихо говорю');
   });
 
@@ -261,6 +265,8 @@ describe('из чата в журнал', () => {
     timestamp: new Date(2026, 11, 24, 14, 5).getTime(),
     ...more,
   });
+
+  beforeEach(() => localStorage.clear());
 
   function setup() {
     const fake = createApi();
@@ -325,6 +331,179 @@ describe('из чата в журнал', () => {
     expect(notes[0]!.pages[0]!.content!.match(/Мельница/g)).toHaveLength(2);
   });
 
+  it('помнит сохранённое и после перезагрузки страницы', async () => {
+    const { api, save, notes, messageActions } = setup();
+    await save(message('Мельница'));
+    stop();
+    stop = chatToJournal.start(api);
+    const again = messageActions.get('to-journal')!.run({ message: message('Мельница') });
+    await vi.advanceTimersByTimeAsync(5000);
+    await again;
+    expect(notes[0]!.pages[0]!.content!.match(/Мельница/g)).toHaveLength(1);
+  });
+
+  it('строку, которую удалили из журнала, сохраняет снова', async () => {
+    const { save, notes } = setup();
+    await save(message('Мельница'));
+    notes[0] = { ...notes[0]!, pages: [{ ...notes[0]!.pages[0]!, content: 'Своё' }] };
+    await save(message('Мельница'));
+    expect(notes[0]!.pages[0]!.content).toMatch(/^Своё[^]*Мельница$/);
+  });
+
+  describe('стол отстаёт от сервера', () => {
+    /** Ответ приходит сразу, а журнал на столе меняется через `delay`. */
+    function lag(api: ReturnType<typeof createApi>['api'], delay: number) {
+      const { updatePage } = api.journal;
+      api.journal.updatePage = async (noteId, pageId, patch) => {
+        setTimeout(() => void updatePage(noteId, pageId, patch), delay);
+        return { ok: true, noteId, pageId };
+      };
+    }
+    const linesOf = (notes: ReturnType<typeof createApi>['notes']) =>
+      notes[0]!.pages[0]!.content!.split('\n\n').map((it) => it.split(': ')[1]);
+
+    it('дольше ожидания: строки всё равно не теряет', async () => {
+      const { api, save, action, notes } = setup();
+      await save(message('Раз'));
+      lag(api, 8000);
+      for (const text of ['Два', 'Три', 'Четыре']) void action.run({ message: message(text) });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(linesOf(notes)).toEqual(['Раз', 'Два', 'Три', 'Четыре']);
+    });
+
+    it('чужую правку после своей не затирает', async () => {
+      const { api, save, notes } = setup();
+      await save(message('Раз'));
+      lag(api, 4000);
+      await save(message('Два'));
+      const page = notes[0]!.pages[0]!;
+      notes[0] = { ...notes[0]!, pages: [{ ...page, content: `${page.content}\n\nРуками: да` }] };
+      await save(message('Три'));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(linesOf(notes)).toEqual(['Раз', 'Два', 'да', 'Три']);
+    });
+
+    it('строку, удалённую после опоздавшего обновления, не возвращает', async () => {
+      const { api, save, notes } = setup();
+      await save(message('Раз'));
+      const before = notes[0]!;
+      const { updatePage } = api.journal;
+      lag(api, 4000);
+      await save(message('Два'));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(linesOf(notes)).toEqual(['Раз', 'Два']);
+      notes[0] = before;
+      api.journal.updatePage = updatePage;
+      await vi.advanceTimersByTimeAsync(5000);
+      await save(message('Три'));
+      expect(linesOf(notes)).toEqual(['Раз', 'Три']);
+    });
+
+    it('после выключения за журналом не следит', async () => {
+      const { api, save, action } = setup();
+      await save(message('Раз'));
+      lag(api, 60_000);
+      const saving = action.run({ message: message('Два') });
+      await vi.advanceTimersByTimeAsync(100);
+      stop();
+      await vi.advanceTimersByTimeAsync(5000);
+      await saving;
+      const getNote = vi.spyOn(api.journal, 'getNote');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(getNote).not.toHaveBeenCalled();
+    });
+
+    it('новую запись второй раз не создаёт', async () => {
+      const { api, save, notes, notices } = setup();
+      const { createNote } = api.journal;
+      const createSpy = vi.fn(async (note: Parameters<typeof createNote>[0]) => {
+        setTimeout(() => void createNote(note), 7000);
+        return { ok: true as const, noteId: 'note-1' };
+      });
+      api.journal.createNote = createSpy;
+      await save(message('Раз'));
+      const second = save(message('Два'));
+      await vi.advanceTimersByTimeAsync(100);
+      await second;
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(notices.at(-1)).toContain('Журнал ещё не обновился');
+      await save(message('Два'));
+      expect(linesOf(notes)).toEqual(['Раз', 'Два']);
+    });
+  });
+
+  describe('сервер не ответил', () => {
+    const silent = async () => ({ ok: false as const, reason: 'noResponse' });
+
+    it('а строка в журнале появилась: значит, сохранилась', async () => {
+      const { api, save, notes, notices } = setup();
+      await save(message('Раз'));
+      const { updatePage } = api.journal;
+      api.journal.updatePage = async (...args) => {
+        setTimeout(() => void updatePage(...args), 500);
+        return silent();
+      };
+      await save(message('Два'));
+      expect(notices.at(-1)).toContain('Сохранено в журнал');
+      await save(message('Два'));
+      expect(notices.at(-1)).toContain('Уже в журнале');
+      expect(notes[0]!.pages[0]!.content!.match(/Два/g)).toHaveLength(1);
+    });
+
+    it('следующее сообщение не стирает то, о котором сервер промолчал', async () => {
+      const { api, save, notes, notices } = setup();
+      await save(message('Раз'));
+      const { updatePage } = api.journal;
+      // Сервер мог и записать: стол об этом не узнал.
+      api.journal.updatePage = silent;
+      await save(message('Два'));
+      expect(notices.at(-1)).toContain('Неизвестно, сохранилось ли');
+      api.journal.updatePage = updatePage;
+      await save(message('Три'));
+      expect(notes[0]!.pages[0]!.content).toMatch(/Раз[^]*Два[^]*Три/);
+      await save(message('Два'));
+      expect(notices.at(-1)).toContain('Уже в журнале');
+    });
+
+    it('такую же строку другого сообщения за сохранённую не принимает', async () => {
+      const { api, save, notes, notices } = setup();
+      await save(message('Да'));
+      const { updatePage } = api.journal;
+      api.journal.updatePage = silent;
+      await save(message('Да', { id: 'второе' }));
+      expect(notices.at(-1)).toContain('Неизвестно, сохранилось ли');
+      api.journal.updatePage = updatePage;
+      await save(message('Да', { id: 'второе' }));
+      expect(notices.at(-1)).toContain('Сохранено в журнал');
+      expect(notes[0]!.pages[0]!.content!.match(/Да/g)).toHaveLength(2);
+    });
+
+    it('новую запись вслепую второй раз не создаёт', async () => {
+      const { api, save, notices } = setup();
+      const createSpy = vi.fn(silent);
+      api.journal.createNote = createSpy;
+      await save(message('Раз'));
+      await save(message('Два'));
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(notices.at(-1)).toContain('Журнал ещё не обновился');
+      await vi.advanceTimersByTimeAsync(60_000);
+      await save(message('Два'));
+      expect(createSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('и строки нет: просит проверить и даёт повторить', async () => {
+      const { api, save, notes, notices } = setup();
+      await save(message('Раз'));
+      const { updatePage } = api.journal;
+      api.journal.updatePage = silent;
+      await save(message('Два'));
+      expect(notices.at(-1)).toContain('Неизвестно, сохранилось ли');
+      api.journal.updatePage = updatePage;
+      await save(message('Два'));
+      expect(notes[0]!.pages[0]!.content!.match(/Два/g)).toHaveLength(1);
+    });
+  });
+
   it('строка из чёрточек не превращает текст в заголовок', async () => {
     const { save, notes } = setup();
     await save(message('<p>Итог</p><p>---</p><p>1. Меч</p>'));
@@ -381,5 +560,24 @@ describe('из чата в журнал', () => {
     expect(action.isShown!(message('Мельница'))).toBe(true);
     expect(action.isShown!(message('1к20', { type: 'roll' }))).toBe(false);
     expect(action.isShown!(message('<p></p>'))).toBe(false);
+  });
+
+  it.each([
+    'Да',
+    '<p>Да</p>',
+    '1 &lt; 2',
+    '&lt;',
+    '&nbsp;',
+    '<p>&nbsp;&#8194;</p>',
+    '&nbsp;а',
+    '',
+    ' \n ',
+    '<br>',
+    '<img alt="a > b">',
+    "<img alt='>'>",
+    '<style>p { color: red }</style>',
+    '<script>1</script>Да',
+  ])('быстрая проверка на пустоту согласна с разбором: %s', (html) => {
+    expect(hasText(html)).toBe(toPlainText(html) !== '');
   });
 });

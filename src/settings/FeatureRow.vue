@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
 import type { SettingDefinition, SettingValue } from '../shared/vttg';
 import type { FeatureEntry, SettingValues } from '../sections';
-import GearIcon from './GearIcon.vue';
 import SwitchInput from './SwitchInput.vue';
 
 const props = defineProps<{
@@ -28,7 +28,7 @@ const fields = computed(() =>
     return definition ? [{ ...definition, label: shortLabel(definition.label) }] : [];
   }),
 );
-/** «Как было» возвращает только оформление: набранный мастером текст стёрся бы без отмены. */
+/** «По умолчанию» возвращает только оформление: набранный мастером текст стёрся бы без отмены. */
 const choices = computed(() => fields.value.filter(({ type }) => type === 'select'));
 /** Вариант по умолчанию всегда первый. */
 const defaultOf = ({ options }: SettingDefinition) => options?.[0]?.value ?? '';
@@ -50,12 +50,21 @@ async function change(field: SettingDefinition, event: Event): Promise<void> {
   }
 }
 
+/** Названия полей, которые не удалось сбросить. */
+const unsaved = ref<string[]>([]);
+
 async function reset(): Promise<void> {
+  const failed: string[] = [];
   for (const field of choices.value) {
     const value = defaultOf(field);
-    if ((props.values[field.key] ?? '') !== value && !(await props.save(field.key, value))) return;
+    if ((props.values[field.key] ?? '') === value) continue;
+    if (!(await props.save(field.key, value))) failed.push(field.label);
   }
+  unsaved.value = failed;
 }
+
+/** Команды отдельно от остального текста: их нельзя разрывать переносом. */
+const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
 </script>
 
 <template>
@@ -75,7 +84,7 @@ async function reset(): Promise<void> {
           title="Настроить"
           @click="isLookOpen = !isLookOpen"
         >
-          <GearIcon />
+          <AppIcon name="gear" />
         </button>
         <button
           type="button"
@@ -97,7 +106,12 @@ async function reset(): Promise<void> {
       </div>
     </div>
 
-    <p v-if="isHintOpen" class="qol-feature__hint">{{ entry.hint.replaceAll('/', '/\u2060') }}</p>
+    <p v-if="isHintOpen" class="qol-feature__hint">
+      <template v-for="(part, index) in hintParts" :key="index">
+        <span v-if="index % 2" class="qol-feature__command">{{ part }}</span>
+        <template v-else>{{ part }}</template>
+      </template>
+    </p>
 
     <div v-if="isLookOpen" class="qol-feature__look">
       <div v-if="entry.sample" class="qol-feature__sample">
@@ -116,11 +130,14 @@ async function reset(): Promise<void> {
             </option>
           </select>
           <input v-else type="text" :value="values[field.key]" @change="change(field, $event)" />
-          <small v-if="field.description && field.type !== 'select'">{{ field.description }}</small>
+          <small v-if="field.description">{{ field.description }}</small>
         </label>
         <button v-if="isChanged" type="button" class="qol-feature__reset" @click="reset">
-          Как было
+          По умолчанию
         </button>
+        <small v-if="isChanged && unsaved.length > 0" role="alert">
+          Не сброшено: {{ unsaved.join(', ') }}
+        </small>
       </div>
     </div>
   </div>
@@ -169,7 +186,6 @@ async function reset(): Promise<void> {
   font-weight: 400;
   line-height: 20px;
   color: var(--ui-text-muted, #a1a1aa);
-  white-space: nowrap;
   border: 1px solid var(--ui-border-accented, #52525b);
   border-radius: 6px;
 }
@@ -219,8 +235,14 @@ async function reset(): Promise<void> {
   margin-left: 8px;
 }
 
-.qol-feature--off :is(.qol-feature__name, .qol-feature__about) {
-  opacity: 0.55;
+/* Текст не гасим: про выключенную функцию как раз и читают, стоит ли её включить. */
+.qol-feature--off .qol-feature__name {
+  font-weight: 400;
+  color: var(--ui-text, #e5e7eb);
+}
+
+.qol-feature--off .qol-feature__actions button {
+  opacity: 0.6;
 }
 
 .qol-feature__hint {
@@ -229,6 +251,10 @@ async function reset(): Promise<void> {
   overflow-wrap: anywhere;
   background-color: var(--ui-bg-elevated, #27272a);
   border-radius: 8px;
+}
+
+.qol-feature__command {
+  white-space: nowrap;
 }
 
 .qol-feature__look {
@@ -293,5 +319,20 @@ async function reset(): Promise<void> {
   overflow: hidden;
   background: radial-gradient(circle at 30% 20%, #6b7257, #3a4034);
   border-radius: 8px;
+}
+
+/* Кнопка на самом образце. */
+.qol-feature__play {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 12px;
+  color: #fff;
+  cursor: pointer;
+  background-color: rgb(0 0 0 / 60%);
+  border: 0;
+  border-radius: 6px;
 }
 </style>

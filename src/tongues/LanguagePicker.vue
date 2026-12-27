@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
+import { findChatEditor, findChatField } from '../shared/chatField';
 import type { SystemLanguage } from '../shared/vttg';
 
 const props = defineProps<{
@@ -23,6 +25,8 @@ const EDGE = 8;
 const MAX_HEIGHT = 380;
 /** Полоса между кнопками кубиков и текстом поля, в ней помещается строка с языком. */
 const GAP = 8;
+/** Сколько высоты помещается в этой полосе. Под остальное поле отодвигаем. */
+const STRIP = 16;
 
 const root = ref<HTMLElement | null>(null);
 const toggle = ref<HTMLButtonElement | null>(null);
@@ -50,20 +54,38 @@ const groups = computed(() => {
     { title: 'Все', languages },
   ];
 });
-const isNothingFound = computed(() => needle.value !== '' && groups.value[0]!.languages.length === 0);
+const isNothingFound = computed(
+  () => needle.value !== '' && groups.value[0]!.languages.length === 0,
+);
 
 /** Разметку приложения модулям не обещают: без поля всё остаётся рядом с кнопкой. */
-const findField = () => root.value?.closest<HTMLElement>('.chat-input-root') ?? null;
-const findEditor = () => findField()?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null;
+const findField = () => findChatField(root.value);
+const findEditor = () => findChatEditor(root.value);
+
+const badge = ref<HTMLElement | null>(null);
+
+/** Поле приложения, которое мы отодвинули: без языков кнопки уже нет, и заново его не найти. */
+let shifted: HTMLElement | null = null;
+
+function shiftField(field: HTMLElement | null, distance: number): void {
+  if (shifted !== field) shifted?.style.removeProperty('margin-top');
+  shifted = distance > 0 ? field : null;
+  if (distance > 0) field?.style.setProperty('margin-top', `${distance}px`);
+  else field?.style.removeProperty('margin-top');
+}
 
 function placeBadge(): void {
-  const field = findField()?.getBoundingClientRect();
+  const host = findField();
+  const excess = badge.value ? Math.max(0, badge.value.offsetHeight - STRIP) : 0;
+  shiftField(host, excess);
+  const field = host?.getBoundingClientRect();
   const editor = findEditor();
   const anchor = root.value?.getBoundingClientRect();
   if (!field || !editor || !anchor) return;
-  const start = editor.getBoundingClientRect().left + parseFloat(getComputedStyle(editor).paddingLeft || '0');
+  const start =
+    editor.getBoundingClientRect().left + parseFloat(getComputedStyle(editor).paddingLeft || '0');
   badgeStyle.value = {
-    top: `${field.top - GAP - anchor.top}px`,
+    top: `${field.top - GAP - excess - anchor.top}px`,
     right: 'auto',
     bottom: 'auto',
     left: `${start - anchor.left}px`,
@@ -73,7 +95,10 @@ function placeBadge(): void {
 
 function placeList(): void {
   const anchor = root.value!.getBoundingClientRect();
-  const bottom = (findField() ?? root.value!).getBoundingClientRect().top - GAP;
+  // Строку с выбранным языком список не закрывает.
+  const bottom =
+    badge.value?.getBoundingClientRect().top ??
+    (findField() ?? root.value!).getBoundingClientRect().top - GAP;
   listStyle.value = {
     right: `${Math.max(EDGE, window.innerWidth - anchor.right)}px`,
     bottom: `${window.innerHeight - bottom}px`,
@@ -136,7 +161,8 @@ function onEscape(event: KeyboardEvent): void {
 }
 
 function onPointerDown({ target }: Event): void {
-  const isInside = target instanceof Node && (list.value?.contains(target) || root.value?.contains(target));
+  const isInside =
+    target instanceof Node && (list.value?.contains(target) || root.value?.contains(target));
   if (!isInside) close();
 }
 
@@ -157,6 +183,7 @@ onMounted(() => {
   observer.observe(field);
 });
 onBeforeUnmount(() => {
+  shiftField(null, 0);
   observer?.disconnect();
   document.removeEventListener('pointerdown', onPointerDown, true);
   document.removeEventListener('keydown', onEscape, true);
@@ -165,11 +192,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="languages.length > 0 || hint" ref="root" class="tongues">
-    <div v-if="selected" class="tongues__badge" :style="badgeStyle">
+  <div v-if="languages.length > 0 || hint" ref="root" class="qol-tongues">
+    <div v-if="selected" ref="badge" class="qol-tongues__badge" :style="badgeStyle">
       <button
         type="button"
-        class="tongues__current"
+        class="qol-tongues__current"
         :disabled="isDisabled"
         title="Выбрать другой язык"
         @click="open"
@@ -178,20 +205,20 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
-        class="tongues__reset"
+        class="qol-tongues__reset"
         title="Вернуться к обычной речи"
         aria-label="Вернуться к обычной речи"
         @click="pick(null)"
       >
-        ✕
+        <AppIcon name="close" />
       </button>
     </div>
 
     <button
       ref="toggle"
       type="button"
-      class="tongues__toggle"
-      :class="{ 'tongues__toggle--active': selected }"
+      class="qol-tongues__toggle"
+      :class="{ 'qol-tongues__toggle--active': selected }"
       :disabled="isDisabled"
       :title="hint ?? 'На каком языке говорить'"
       aria-label="На каком языке говорить"
@@ -223,7 +250,7 @@ onBeforeUnmount(() => {
       <div
         v-if="isOpen"
         ref="list"
-        class="qol-panel tongues-list"
+        class="qol-panel qol-tongues-list"
         role="dialog"
         aria-label="На каком языке говорить"
         :style="listStyle"
@@ -233,39 +260,39 @@ onBeforeUnmount(() => {
           v-if="isLong"
           ref="search"
           v-model="query"
-          class="qol-input tongues-list__search"
+          class="qol-input qol-tongues-list__search"
           type="text"
           placeholder="Найти язык"
           aria-label="Найти язык"
           @keydown.enter.prevent="pickFirst"
         />
-        <div class="tongues-list__scroll">
+        <div class="qol-tongues-list__scroll">
           <button
             v-if="!needle"
             type="button"
-            class="tongues-list__item"
+            class="qol-tongues-list__item"
             :aria-pressed="!selected"
             @click="pick(null)"
           >
             Обычная речь
           </button>
           <template v-for="group in groups" :key="group.title">
-            <div v-if="group.title && group.languages.length > 0" class="tongues-list__title">
+            <div v-if="group.title && group.languages.length > 0" class="qol-tongues-list__title">
               {{ group.title }}
             </div>
             <button
               v-for="{ id, label } in group.languages"
               :key="id"
               type="button"
-              class="tongues-list__item"
+              class="qol-tongues-list__item"
               :aria-pressed="id === selected?.id"
               @click="pick(id)"
             >
               {{ label }}
             </button>
           </template>
-          <div v-if="isNothingFound" class="tongues-list__note">Такого языка нет</div>
-          <div v-if="hint" class="tongues-list__note">{{ hint }}</div>
+          <div v-if="isNothingFound" class="qol-tongues-list__note">Такого языка нет</div>
+          <div v-if="hint" class="qol-tongues-list__note">{{ hint }}</div>
         </div>
       </div>
     </Teleport>
@@ -273,11 +300,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style>
-.tongues {
+.qol-tongues {
   position: relative;
 }
 
-.tongues__toggle {
+.qol-tongues__toggle {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -291,30 +318,30 @@ onBeforeUnmount(() => {
   border-radius: 6px;
 }
 
-.tongues__toggle:hover:not(:disabled) {
+.qol-tongues__toggle:hover:not(:disabled) {
   color: var(--ui-text, #e5e7eb);
   background-color: var(--ui-bg-elevated, #27272a);
 }
 
-.tongues__toggle--active,
-.tongues__toggle--active:hover:not(:disabled) {
-  color: var(--qol-accent);
+.qol-tongues__toggle--active,
+.qol-tongues__toggle--active:hover:not(:disabled) {
+  color: var(--qol-accent-text);
   background-color: color-mix(in srgb, var(--qol-accent) 16%, transparent);
 }
 
-.tongues__toggle:disabled {
+.qol-tongues__toggle:disabled {
   cursor: default;
   opacity: 0.4;
 }
 
-.tongues__toggle:focus-visible,
-.tongues__badge button:focus-visible,
-.tongues-list__item:focus-visible {
+.qol-tongues__toggle:focus-visible,
+.qol-tongues__badge button:focus-visible,
+.qol-tongues-list__item:focus-visible {
   outline: 2px solid var(--ui-primary, #3b82f6);
   outline-offset: -2px;
 }
 
-.tongues__badge {
+.qol-tongues__badge {
   position: absolute;
   right: 0;
   bottom: 100%;
@@ -322,13 +349,13 @@ onBeforeUnmount(() => {
   display: flex;
   width: max-content;
   max-width: 240px;
-  height: 16px;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--qol-accent);
+  height: 24px;
+  font-size: 12px;
+  line-height: 24px;
+  color: var(--qol-accent-text);
 }
 
-.tongues__badge button {
+.qol-tongues__badge button {
   padding: 0;
   font: inherit;
   color: inherit;
@@ -337,24 +364,26 @@ onBeforeUnmount(() => {
   border: none;
 }
 
-.tongues__current {
+.qol-tongues__current {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tongues__badge .tongues__reset {
+.qol-tongues__badge .qol-tongues__reset {
+  display: grid;
   flex: none;
+  place-items: center;
   width: 24px;
 }
 
-.tongues__badge button:hover:not(:disabled) {
+.qol-tongues__badge button:hover:not(:disabled) {
   color: var(--ui-text, #e5e7eb);
 }
 
 /* Выше открытой панели чата (4850), сообщения не просвечивают. */
-.tongues-list {
+.qol-tongues-list {
   position: fixed;
   z-index: 5000;
   display: flex;
@@ -368,26 +397,28 @@ onBeforeUnmount(() => {
   background-color: var(--ui-bg, #18181b);
 }
 
-.tongues-list__search {
+.qol-tongues-list__search {
   flex: none;
   width: 100%;
 }
 
-.tongues-list__scroll {
+.qol-tongues-list__scroll {
   min-height: 0;
   overflow-y: auto;
 }
 
-.tongues-list__title {
+.qol-tongues-list__title {
   padding: 8px 8px 2px;
   font-size: 11px;
   color: var(--ui-text-muted, #a1a1aa);
 }
 
-.tongues-list__item {
+.qol-tongues-list__item {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   width: 100%;
+  min-height: 28px;
   padding: 6px 8px;
   font: inherit;
   color: inherit;
@@ -398,20 +429,40 @@ onBeforeUnmount(() => {
   border-radius: 6px;
 }
 
-.tongues-list__item:hover {
+.qol-tongues-list__item:hover {
   background-color: var(--ui-bg-elevated, #27272a);
 }
 
-.tongues-list__item[aria-pressed='true'] {
-  color: var(--qol-accent);
+.qol-tongues-list__item[aria-pressed='true'] {
+  color: var(--qol-accent-text);
 }
 
-.tongues-list__item[aria-pressed='true']::after {
+.qol-tongues-list__item[aria-pressed='true']::after {
   content: '✓';
 }
 
-.tongues-list__note {
+.qol-tongues-list__note {
   padding: 6px 8px;
   color: var(--ui-text-muted, #a1a1aa);
+}
+
+@media (pointer: coarse) {
+  .qol-tongues__toggle {
+    width: 36px;
+    height: 36px;
+  }
+
+  .qol-tongues__badge {
+    height: 32px;
+    line-height: 32px;
+  }
+
+  .qol-tongues__badge .qol-tongues__reset {
+    width: 32px;
+  }
+
+  .qol-tongues-list__item {
+    min-height: 38px;
+  }
 }
 </style>

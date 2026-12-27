@@ -1,6 +1,7 @@
 import { shallowRef, watch } from 'vue';
 
-import type { ModuleApi } from '../shared/vttg';
+import { listen, withCleanups } from '../shared/scope';
+import type { ChatMessage, ModuleApi } from '../shared/vttg';
 import { type Poll, readPoll, sendResult } from './pollMessage';
 
 export interface Vote {
@@ -49,6 +50,8 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
   /** Голосование, итог которого уже отправлен. */
   let finishing: { id: string; until: number } | null = null;
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
+  const parsed = new WeakMap<ChatMessage, Poll | null>();
+  let messageCount = -1;
 
   const isMine = (poll: Poll) => poll.authorId === me.userId;
   const voteKey = (pollId: string) => `${api.moduleId}:vote:${pollId}`;
@@ -64,8 +67,16 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     }
   }
 
-  function refresh(): void {
-    const polls = api.chat.getMessages().flatMap((it) => readPoll(it, api.moduleId) ?? []);
+  function refresh(changedId?: string): void {
+    const messages = api.chat.getMessages();
+    messageCount = messages.length;
+    const polls = messages.flatMap((message) => {
+      const cached = message.id === changedId ? undefined : parsed.get(message);
+      if (cached !== undefined) return cached ?? [];
+      const poll = readPoll(message, api.moduleId);
+      parsed.set(message, poll);
+      return poll ?? [];
+    });
     const before = current.value;
     // Итог показываем тем, у кого голосование было на экране.
     const ended = polls.findIndex((it) => it.counts && it.id === before?.id && !isHidden(it));
@@ -111,23 +122,30 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     votes.value = new Map(votes.value).set(userId, { name, option });
   }
 
-  const hookIds = [
-    api.hooks.on('chat:message', refresh),
-    api.hooks.on('chat:message-updated', refresh),
-    api.hooks.on('chat:message-deleted', refresh),
-    api.hooks.on('chat:cleared', refresh),
-  ];
-  const unsubscribers = [
-    () => hookIds.forEach((hookId) => api.hooks.off(hookId)),
-    () => clearTimeout(resultTimer),
-    api.socket.on('poll:vote', takeVote),
-    api.socket.on('poll:ask', (payload) => {
-      const pollId = (payload as { pollId?: unknown } | null)?.pollId;
-      if (pollId === current.value?.id && myVote.value !== null) send(myVote.value);
-    }),
+  const stop = withCleanups((onStop) => {
+    listen(api, onStop, 'chat:message', () => refresh());
+    listen(api, onStop, 'chat:message-updated', ({ id }) => refresh(id));
+    listen(api, onStop, 'chat:message-deleted', () => refresh());
+    listen(api, onStop, 'chat:cleared', refresh);
+    onStop(() => clearTimeout(resultTimer));
+    onStop(api.socket.on('poll:vote', takeVote));
+    onStop(
+      api.socket.on('poll:ask', (payload) => {
+        const pollId = (payload as { pollId?: unknown } | null)?.pollId;
+        if (pollId === current.value?.id && myVote.value !== null) send(myVote.value);
+      }),
+    );
     // История чата может прийти уже после запуска модуля, и хука о ней нет.
-    watch(() => api.chat.getMessages().length, refresh, { immediate: true }),
-  ];
+    onStop(
+      watch(
+        () => api.chat.getMessages().length,
+        (count) => {
+          if (count !== messageCount) refresh();
+        },
+        { immediate: true },
+      ),
+    );
+  });
 
   return {
     current,
@@ -156,7 +174,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
       }
     },
     hide,
-    stop: () => unsubscribers.forEach((unsubscribe) => unsubscribe()),
+    stop,
   };
 }
 

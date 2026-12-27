@@ -5,6 +5,7 @@ import type { Knowledge } from './knowledge';
 const SETTING = 'listeners';
 /** Строку длиннее примерно 500 символов VTTG в настройку не записывает. */
 const MAX_LENGTH = 490;
+export const PUBLISH_DELAY = 250;
 
 type Listeners = Record<string, string[]>;
 
@@ -57,14 +58,20 @@ function readListeners(value: unknown): Listeners | null {
  * список собирает мастер. Лежит он в настройке мира, а не идёт сокетом: сокетом
  * любой игрок мог бы прислать поддельный список и прочитать чужую речь.
  */
-export function createListeners(api: ModuleApi, knowledge: Knowledge) {
+export function createListeners(
+  api: ModuleApi,
+  onStop: (cleanup: () => void) => void,
+  knowledge: Knowledge,
+) {
   const isGM = api.scene.isGM();
 
   let lastDropped = '';
   /** Предупреждает один раз, пока набор не поместившихся языков не изменится. */
   function reportDropped(dropped: string[]): void {
     const languages = knowledge.listAll();
-    const labels = dropped.map((id) => languages.find((it) => it.id === id)?.label ?? id).join(', ');
+    const labels = dropped
+      .map((id) => languages.find((it) => it.id === id)?.label ?? id)
+      .join(', ');
     if (labels && labels !== lastDropped) {
       api.notifications.warning(
         'Список языков не поместился',
@@ -91,19 +98,42 @@ export function createListeners(api: ModuleApi, knowledge: Knowledge) {
     else api.socket.emit('listeners:ask', null, { to: 'gm' });
   };
 
-  const unsubscribe = api.socket.on('listeners:ask', () => {
-    if (isGM) void publish();
-  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onStop(() => clearTimeout(timer));
+  let hasMore = false;
+  /**
+   * Персонаж меняется пачками, а сбор списка обходит всех. Первую перемену сохраняем сразу:
+   * забывший язык не должен читать чужую речь. Остальные — одним разом в конце пачки.
+   */
+  function publishSoon(): void {
+    if (timer !== undefined) {
+      hasMore = true;
+      return;
+    }
+    void publish();
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!hasMore) return;
+      hasMore = false;
+      publishSoon();
+    }, PUBLISH_DELAY);
+  }
+
+  onStop(
+    api.socket.on('listeners:ask', () => {
+      if (isGM) void publish();
+    }),
+  );
   refresh();
 
   return {
     isGM,
     refresh,
+    publishSoon,
     whoKnows(languageId: string): string[] {
       // Мастер ещё не собрал список: судим по тем, кого видно отсюда.
       const saved = isGM ? null : readListeners(api.settings.get(SETTING));
       return (saved ?? knowledge.mapListeners())[languageId] ?? [];
     },
-    stop: unsubscribe,
   };
 }

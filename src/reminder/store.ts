@@ -6,16 +6,19 @@ import { parseReminder, type Reminder } from './schedule';
 const PREFIX = 'reminder-';
 const CHANGED = 'reminders-changed';
 
+/** `gone` — записи уже не было: её убрал другой мастер. */
+export type Removal = 'removed' | 'gone';
+
 export interface ReminderStore {
   reminders: Readonly<ShallowRef<readonly Reminder[]>>;
   load(): Promise<void>;
   /** Напоминание появляется в списке, только когда записалось. */
   add(reminder: Reminder): Promise<void>;
   /**
-   * Из списка убирает сразу, чтобы напоминание не сработало второй раз.
-   * Возвращает `false`, если записи уже не было: её убрал другой мастер.
+   * Из списка убирает сразу, а если запись стереть не вышло, возвращает её туда и
+   * бросает ошибку.
    */
-  remove(reminder: Reminder): Promise<boolean>;
+  remove(reminder: Reminder): Promise<Removal>;
   /** Список изменился не здесь: у другого мастера или в другой вкладке. */
   onForeignChange(handler: () => void): () => void;
 }
@@ -28,7 +31,7 @@ export interface ReminderStore {
  */
 export function createReminderStore(api: ModuleApi): ReminderStore {
   const reminders = shallowRef<readonly Reminder[]>([]);
-  /** Сработавшие и убранные: чтение, начатое раньше удаления, их не вернёт. */
+  /** Убранные: чтение, начатое раньше удаления, их не вернёт. */
   const gone = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -60,15 +63,22 @@ export function createReminderStore(api: ModuleApi): ReminderStore {
         reminders.value = [...reminders.value, reminder];
         announce();
       }),
-    remove({ id }) {
+    remove(reminder) {
+      const { id } = reminder;
       gone.add(id);
       reminders.value = reminders.value.filter((it) => it.id !== id);
       return enqueue(async () => {
         const key = PREFIX + id;
-        if ((await api.storage.get(key)) == null) return false;
-        await api.storage.delete(key);
+        try {
+          if ((await api.storage.get(key)) == null) return 'gone';
+          await api.storage.delete(key);
+        } catch (error) {
+          gone.delete(id);
+          reminders.value = [...reminders.value, reminder];
+          throw error;
+        }
         announce();
-        return true;
+        return 'removed';
       });
     },
     onForeignChange: (handler) => api.socket.on(CHANGED, handler),

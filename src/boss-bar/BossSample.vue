@@ -56,7 +56,7 @@ const look = {
   <div class="qol-boss-sample">
     <BossBars v-bind="look" />
   </div>
-  <button type="button" class="qol-title-sample__play" @click="hit">Ударить</button>
+  <button type="button" class="qol-feature__play" @click="hit">Ударить</button>
 </template>
 
 <style>

@@ -28,6 +28,7 @@ import type {
 type Decoration = Parameters<ModuleApi['canvas']['registerTokenDecoration']>[0];
 type Layer = Parameters<ModuleApi['canvas']['registerLayer']>[0];
 /** Контекст у каждого меню свой, поэтому тест передаёт любой. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyMenuItem = MenuItem<string, any>;
 type Tool = Parameters<ModuleApi['canvas']['registerTool']>[0];
 type Place = Omit<SceneToken, 'id'>;
@@ -49,7 +50,12 @@ export function createGrid(settings?: GridSettings): CanvasGrid {
     cellCenter: centerOf,
     cellPolygon: (cell) => {
       const { x, y } = centerOf(cell);
-      return [[-25, -25], [25, -25], [25, 25], [-25, 25]].map(([dx, dy]) => ({ x: x + dx!, y: y + dy! }));
+      return [
+        [-25, -25],
+        [25, -25],
+        [25, 25],
+        [-25, 25],
+      ].map(([dx, dy]) => ({ x: x + dx!, y: y + dy! }));
     },
   };
 }
@@ -154,7 +160,10 @@ export function createApi(
   const cleanups = new Map<string, (() => void) | void>();
   const floors = new Map<string, SceneFloor>([['base', { id: 'base' }]]);
   const currentSceneId = shallowRef<string | null>('scene');
-  const hooks = new Map<number, { event: keyof HookEvents; handler: (...args: never[]) => unknown }>();
+  const hooks = new Map<
+    number,
+    { event: keyof HookEvents; handler: (...args: never[]) => unknown }
+  >();
   let hookCount = 0;
   const ticks: Array<(deltaMs: number) => void> = [];
   const dataKey = (target: DataTarget, key: string) =>
@@ -237,6 +246,10 @@ export function createApi(
     moduleData: {
       get: (target, key) => tokenData.get(dataKey(target, key)),
       set: async (target, key, value) => {
+        // Как и VTTG: значение уже такое, менять нечего.
+        const isSame =
+          JSON.stringify(tokenData.get(dataKey(target, key))) === JSON.stringify(value);
+        if (isSame) return false;
         tokenData.set(dataKey(target, key), value);
         updateDecorations();
         return true;
@@ -369,7 +382,9 @@ export function createApi(
       },
       updatePage: async (noteId, pageId, patch) => {
         const index = notes.findIndex((it) => it.id === noteId);
-        const pages = notes[index]!.pages.map((it) => (it.id === pageId ? { ...it, ...patch } : it));
+        const pages = notes[index]!.pages.map((it) =>
+          it.id === pageId ? { ...it, ...patch } : it,
+        );
         notes[index] = { ...notes[index]!, pages };
         return { ok: true, noteId, pageId };
       },
@@ -435,7 +450,8 @@ export function createApi(
     },
     /** Сколько подписок на настройки сейчас живо. */
     subscriptions: () => [...listeners.values()].reduce((sum, { size }) => sum + size, 0),
-    change: (key: string, value: SettingValue) => listeners.get(key)?.forEach((handler) => handler(value)),
+    change: (key: string, value: SettingValue) =>
+      listeners.get(key)?.forEach((handler) => handler(value)),
     dispose: () => disposers.forEach((handler) => handler()),
     /** Открывает этаж сцены и возвращает то, что на нём нарисовано сейчас. */
     openFloor(layerId: string, floorId = 'base', settings?: GridSettings) {
@@ -486,8 +502,7 @@ export function createApi(
         sceneId,
         tokenId,
         getToken: () => places.get(tokenId) ?? null,
-        getEntity: () =>
-          entities.find(({ id }) => id === places.get(tokenId)?.actorId) ?? null,
+        getEntity: () => entities.find(({ id }) => id === places.get(tokenId)?.actorId) ?? null,
         getSize: () => 50,
         onTick: (callback) => void ticks.push(callback),
       };
@@ -503,7 +518,10 @@ export function createApi(
     tick: (deltaMs: number) => ticks.forEach((callback) => callback(deltaMs)),
     reveal: (tokenId: string) => void concealed.delete(tokenId),
     removeToken(tokenId: string) {
-      tokens.splice(tokens.findIndex((it) => it.tokenId === tokenId), 1);
+      tokens.splice(
+        tokens.findIndex((it) => it.tokenId === tokenId),
+        1,
+      );
       places.delete(tokenId);
       cleanups.get(tokenId)?.();
     },

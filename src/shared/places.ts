@@ -1,4 +1,4 @@
-import type { Point } from '../shared/vttg';
+import type { Point } from './vttg';
 
 export interface Box extends Point {
   /** `x` и `y` — левый верхний угол. */

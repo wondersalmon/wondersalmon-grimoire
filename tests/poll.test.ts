@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { mount } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { nextTick, shallowReactive } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { poll } from '../src/poll';
-import { RESULT_DURATION, STALE_AFTER } from '../src/poll/pollRoom';
+import * as pollMessage from '../src/poll/pollMessage';
+import { createPollRoom, RESULT_DURATION, STALE_AFTER } from '../src/poll/pollRoom';
 import { parseQuestion } from '../src/poll/question';
 import type { ChatMessage } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
@@ -13,7 +14,11 @@ describe('разбор вопроса', () => {
   it.each([
     ['Куда идём? @ *Налево *Направо', 'Куда идём?', ['Налево', 'Направо']],
     ['Куда идём?@*Налево  *Направо', 'Куда идём?', ['Налево', 'Направо']],
-    ['У моста: кого видит дозор? @ * Тролль\n* Великан', 'У моста: кого видит дозор?', ['Тролль', 'Великан']],
+    [
+      'У моста: кого видит дозор? @ * Тролль\n* Великан',
+      'У моста: кого видит дозор?',
+      ['Тролль', 'Великан'],
+    ],
     ['Сколько? @ *5*5 *a@b', 'Сколько?', ['5*5', 'a@b']],
     ['Крит на 19/20: берём', 'Крит на 19/20: берём', ['Да', 'Нет']],
     ['Отдыхаем?', 'Отдыхаем?', ['Да', 'Нет']],
@@ -55,7 +60,9 @@ describe('голосование', () => {
     content: '',
     authorId: 'gm',
     timestamp: Date.now(),
-    moduleData: { 'wondersalmon-grimoire': { poll: { text: 'Куда?', options: ['Налево', 'Направо'] } } },
+    moduleData: {
+      'wondersalmon-grimoire': { poll: { text: 'Куда?', options: ['Налево', 'Направо'] } },
+    },
     ...more,
   });
 
@@ -99,11 +106,62 @@ describe('голосование', () => {
     expect(panel()!.textContent).toContain('Аня');
     expect(panel()!.textContent).toContain('Голосов: 3');
     await press('Закончить');
-    expect(messages[0]!.followUps).toEqual([{ kind: 'wondersalmon-grimoire:poll-result', payload: '[1,2]' }]);
+    expect(messages[0]!.followUps).toEqual([
+      { kind: 'wondersalmon-grimoire:poll-result', payload: '[1,2]' },
+    ]);
     expect(panel()!.querySelector('.qol-poll__option--best')!.textContent).toContain('Направо');
     vi.advanceTimersByTime(RESULT_DURATION);
     await nextTick();
     expect(panel()).toBeNull();
+  });
+
+  it.each([50, 100])('новое сообщение в мире с %i токенами разбирается один раз', async (size) => {
+    const fake = createApi();
+    const messages = shallowReactive(fake.messages);
+    fake.api.chat.getMessages = () => messages;
+    for (let i = 0; i < size; i++) {
+      fake.addToken({ sceneId: 'scene', tokenId: `token-${i}` });
+      messages.push({ id: `text-${i}`, type: 'text', content: 'Привет' });
+    }
+    const room = createPollRoom(fake.api, { userId: USER_ID, name: 'Игрок' });
+    stop = room.stop;
+    const refresh = vi.spyOn(messages, 'flatMap');
+    const parse = vi.spyOn(pollMessage, 'readPoll');
+    try {
+      const question = foreign();
+      messages.push(question);
+      fake.emit('chat:message', question);
+      await nextTick();
+
+      expect(room.current.value?.id).toBe(question.id);
+      expect({ updates: refresh.mock.calls.length, parses: parse.mock.calls.length }).toEqual({
+        updates: 1,
+        parses: 1,
+      });
+    } finally {
+      refresh.mockRestore();
+      parse.mockRestore();
+    }
+  });
+
+  it('читает историю без хука, учитывает правку на месте и очистку чата', async () => {
+    const fake = createApi();
+    const messages = shallowReactive(fake.messages);
+    fake.api.chat.getMessages = () => messages;
+    const room = createPollRoom(fake.api, { userId: USER_ID, name: 'Игрок' });
+    stop = room.stop;
+    const question = foreign();
+    messages.push(question);
+    await nextTick();
+    expect(room.current.value?.id).toBe(question.id);
+
+    question.followUps = [{ kind: 'wondersalmon-grimoire:poll-result', payload: '[2,0]' }];
+    fake.emit('chat:message-updated', { ...question });
+    expect(room.current.value?.counts).toEqual([2, 0]);
+
+    messages.length = 0;
+    fake.emit('chat:cleared');
+    expect(room.current.value).toBeNull();
   });
 
   it('второе голосование ждёт конца первого', async () => {
@@ -170,7 +228,10 @@ describe('голосование', () => {
   it('итог не уступает экран старому голосованию, а новому уступает', async () => {
     const followUps = [{ kind: 'wondersalmon-grimoire:poll-result', payload: '[2,0]' }];
     const named = (id: string, text: string, more = {}) =>
-      foreign(id, { moduleData: { 'wondersalmon-grimoire': { poll: { text, options: ['а', 'б'] } } }, ...more });
+      foreign(id, {
+        moduleData: { 'wondersalmon-grimoire': { poll: { text, options: ['а', 'б'] } } },
+        ...more,
+      });
     const { panel, publish } = setup({ history: [named('1', 'Старое')] });
     await publish(named('2', 'Второе'));
     await publish(named('2', 'Второе', { followUps }));

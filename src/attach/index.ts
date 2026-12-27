@@ -1,10 +1,10 @@
 import type { Feature } from '../shared/featureRunner';
-import { reportFailure } from '../shared/report';
-import { withCleanups } from '../shared/scope';
+import { attempt, reportFailure } from '../shared/report';
+import { listen, withCleanups } from '../shared/scope';
 import type { Point, SceneToken, TokenMenuContext, TokenTarget } from '../shared/vttg';
 import { trackSelection } from '../shared/selection';
-import { forgetLanding, getLanding, isTeleported, markTeleport } from '../teleports';
-import { createTokenMover } from '../tokenMover';
+import { forgetLanding, getLanding, isTeleported, markTeleport } from '../shared/teleports';
+import { createTokenMover } from '../shared/tokenMover';
 
 const DATA_KEY = 'attached';
 
@@ -39,7 +39,11 @@ export const attach: Feature = {
       const mover = createTokenMover(api, 'attach-size');
       onStop(mover.stop);
 
-      const toTarget = (sceneId: string, id: string): TokenTarget => ({ kind: 'token', id, sceneId });
+      const toTarget = (sceneId: string, id: string): TokenTarget => ({
+        kind: 'token',
+        id,
+        sceneId,
+      });
       const getLink = (sceneId: string, tokenId: string) =>
         readLink(api.moduleData.get(toTarget(sceneId, tokenId), DATA_KEY));
       const getTokens = (sceneId: string): readonly SceneToken[] => {
@@ -61,9 +65,7 @@ export const attach: Feature = {
 
       /** Кого из выделенных можно прикрепить к нажатому токену. */
       const listRiders = ({ sceneId, tokenId }: TokenMenuContext): SceneToken[] =>
-        selection
-          .getTokens()
-          .filter(({ id }) => id !== tokenId && !follows(sceneId, tokenId, id));
+        selection.getTokens().filter(({ id }) => id !== tokenId && !follows(sceneId, tokenId, id));
 
       async function saveLink(
         sceneId: string,
@@ -75,8 +77,7 @@ export const attach: Feature = {
         const link = getLink(sceneId, rider.id);
         if (link?.carrierId === carrier.id && link.dx === dx && link.dy === dy) return;
         const next: Link = { carrierId: carrier.id, dx, dy };
-        const isSaved = await api.moduleData.set(toTarget(sceneId, rider.id), DATA_KEY, next);
-        if (!isSaved) api.notifications.error('Не удалось прикрепить токен');
+        await api.moduleData.set(toTarget(sceneId, rider.id), DATA_KEY, next);
       }
 
       /** Место прикреплённого токена, не дальше края карты. */
@@ -101,22 +102,16 @@ export const attach: Feature = {
       }
 
       /** Запоминает новое место прикреплённого токена, если его выбрал мастер, а носитель стоял. */
-      function settle(sceneId: string, riderId: string): void {
-        if (!getLanding(riderId)?.isPlaced) return;
-        const tokens = getTokens(sceneId);
-        const rider = tokens.find(({ id }) => id === riderId);
-        const link = getLink(sceneId, riderId);
+      function settle(sceneId: string, rider: SceneToken, tokens: readonly SceneToken[]): void {
+        if (!getLanding(rider.id)?.isPlaced) return;
+        const link = getLink(sceneId, rider.id);
         const carrier = tokens.find(({ id }) => id === link?.carrierId);
-        if (rider && carrier) relink(sceneId, rider, carrier);
+        if (carrier) relink(sceneId, rider, carrier);
       }
 
       /** Ставит прикреплённых на их места возле токена, который сдвинулся. */
-      function pull(sceneId: string, carrierId: string): void {
-        const tokens = getTokens(sceneId);
-        const carrier = tokens.find(({ id }) => id === carrierId);
-        if (!carrier) return;
-
-        const { floorId = 'base' } = carrier;
+      function pull(sceneId: string, carrier: SceneToken, tokens: readonly SceneToken[]): void {
+        const { id: carrierId, floorId = 'base' } = carrier;
         const landing = isTeleported(carrier) ? getLanding(carrierId) : null;
         for (const rider of tokens) {
           const link = getLink(sceneId, rider.id);
@@ -146,19 +141,26 @@ export const attach: Feature = {
         }
       }
 
-      // Если токен двигал другой участник, хук приходит раньше, чем меняются данные сцены.
-      const pullLater = (sceneId: string, tokenId: string) =>
+      const pending = new Set<string>();
+      onStop(() => pending.clear());
+      // Оба хука могут прийти при одном переносе. Объединяем их в той же микрозадаче,
+      // в которой и раньше читали обновлённую сцену.
+      const pullLater = (sceneId: string, tokenId: string) => {
+        const key = JSON.stringify([sceneId, tokenId]);
+        if (pending.has(key)) return;
+        pending.add(key);
         queueMicrotask(() => {
-          const token = getTokens(sceneId).find(({ id }) => id === tokenId);
-          if (token && !isTeleported(token)) forgetLanding(tokenId);
-          settle(sceneId, tokenId);
-          pull(sceneId, tokenId);
+          if (!pending.delete(key)) return;
+          const tokens = getTokens(sceneId);
+          const token = tokens.find(({ id }) => id === tokenId);
+          if (!token) return;
+          if (!isTeleported(token)) forgetLanding(tokenId);
+          settle(sceneId, token, tokens);
+          pull(sceneId, token, tokens);
         });
-      const hookIds = [
-        api.hooks.on('token:moved', pullLater),
-        api.hooks.on('token:floor-changed', pullLater),
-      ];
-      onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+      };
+      listen(api, onStop, 'token:moved', pullLater);
+      listen(api, onStop, 'token:floor-changed', pullLater);
 
       api.contextMenu.register({
         id: 'attach',
@@ -172,10 +174,14 @@ export const attach: Feature = {
           const { sceneId, tokenId } = context;
           const carrier = getTokens(sceneId).find(({ id }) => id === tokenId);
           if (!carrier) return;
-          try {
-            for (const rider of listRiders(context)) await saveLink(sceneId, rider, carrier);
-          } catch (error) {
-            reportFailure(api, 'Не удалось прикрепить токены', error);
+          const riders = listRiders(context);
+          const results = await Promise.allSettled(
+            riders.map((rider) => saveLink(sceneId, rider, carrier)),
+          );
+          const failures = results.filter((it) => it.status === 'rejected');
+          if (failures.length > 0) {
+            const title = `Не удалось прикрепить: ${failures.length} из ${riders.length}`;
+            reportFailure(api, title, failures[0]!.reason);
           }
         },
       });
@@ -190,8 +196,9 @@ export const attach: Feature = {
         gmOnly: true,
         isVisible: ({ sceneId, tokenId }) => getLink(sceneId, tokenId) !== null,
         async onSelect({ sceneId, tokenId }) {
-          const isDone = await api.moduleData.delete(toTarget(sceneId, tokenId), DATA_KEY);
-          if (!isDone) api.notifications.error('Не удалось открепить токен');
+          await attempt(api, 'Не удалось открепить токен', () =>
+            api.moduleData.delete(toTarget(sceneId, tokenId), DATA_KEY),
+          );
         },
       });
       onStop(() => api.contextMenu.unregister('detach'));

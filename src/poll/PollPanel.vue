@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
 import type { PollRoom } from './pollRoom';
 
 const props = defineProps<{ room: PollRoom }>();
@@ -19,11 +20,19 @@ const options = computed(() =>
     return { label, count, names, isBest: !!counts && count > 0 && count === Math.max(...counts) };
   }),
 );
+/** Итог словами для программ чтения с экрана. */
+const result = computed(() => {
+  if (!poll.value?.counts) return '';
+  const counts = options.value.map(({ label, count }) => `${label} — ${count}`).join(', ');
+  return `Голосование закончено. ${poll.value.text}: ${counts}`;
+});
 </script>
 
 <template>
   <!-- Слой модуля лежит под паузой, а голосовать можно и на ней. -->
   <Teleport to="body">
+    <!-- Стоит на странице заранее: появившуюся вместе с текстом программы чтения с экрана пропускают. -->
+    <p class="qol-poll-result" role="status">{{ result }}</p>
     <section v-if="poll" class="qol-panel qol-poll" aria-label="Голосование">
       <header class="qol-poll__head">
         <strong>{{ poll.text }}</strong>
@@ -35,7 +44,7 @@ const options = computed(() =>
           aria-label="Скрыть голосование"
           @click="room.hide"
         >
-          ×
+          <AppIcon name="close" />
         </button>
       </header>
 
@@ -51,7 +60,7 @@ const options = computed(() =>
             {{ label }}
           </button>
           <div v-else class="qol-poll__option" :class="{ 'qol-poll__option--best': isBest }">
-            <span>{{ label }}</span>
+            <span><AppIcon v-if="isBest" name="check" /> {{ label }}</span>
             <span class="qol-poll__count">{{ count }}</span>
             <span v-if="!poll.counts && names.length > 0" class="qol-muted qol-poll__names">
               {{ names.join(', ') }}
@@ -68,7 +77,7 @@ const options = computed(() =>
           </button>
         </template>
         <span v-else class="qol-muted">
-          {{ room.myVote.value === null ? 'Выберите вариант' : 'Голос отправлен, его можно сменить' }}
+          {{ room.myVote.value === null ? 'Выберите вариант' : 'Ваш выбор. Его можно сменить' }}
         </span>
       </footer>
     </section>
@@ -76,6 +85,16 @@ const options = computed(() =>
 </template>
 
 <style>
+.qol-poll-result {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .qol-poll {
   position: fixed;
   /* Выше быстрых ячеек и плашки «Ваш ход». */
@@ -83,12 +102,12 @@ const options = computed(() =>
   left: 50%;
   /* Пауза VTTG — 3100, интерфейс стола — от 3200. */
   z-index: 3150;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   /* По бокам на узком экране стоят панели стола. */
   width: min(360px, calc(100vw - 124px));
   max-height: 50vh;
-  overflow-y: auto;
   font-size: 13px;
   line-height: 1.3;
   color: var(--ui-text, #e5e7eb);
@@ -113,11 +132,28 @@ body:has(.qol-break) .qol-poll {
 /* Слева места нет: встаёт над перерывом. */
 @media (width < 1200px) {
   body:has(.qol-break) .qol-poll {
-    top: 60px;
+    top: var(--qol-header-height);
     left: 50%;
     width: min(360px, calc(100vw - 124px));
-    max-height: calc(30vh - 60px);
+    max-height: calc(30vh - var(--qol-header-height));
     transform: translateX(-50%);
+  }
+}
+
+/* И над ним места нет: встают рядом, голосование слева, перерыв справа. */
+@media (540px <= width < 1200px) and (height < 900px) {
+  body:has(.qol-break) .qol-poll {
+    left: 62px;
+    width: calc(50vw - 68px);
+    max-height: calc(100vh - var(--qol-header-height) - 10px);
+    transform: none;
+  }
+}
+
+/* На телефоне и узком планшете рядом тесно: экран делят пополам, голосование сверху. */
+@media (width < 540px), (width < 760px) and (height >= 900px) {
+  body:has(.qol-break) .qol-poll {
+    max-height: calc((100vh - var(--qol-header-height) - 20px) / 2);
   }
 }
 
@@ -129,17 +165,28 @@ body:has(.qol-break) .qol-poll {
   justify-content: space-between;
 }
 
+.qol-poll__head,
+.qol-poll__foot {
+  flex: none;
+}
+
 .qol-poll__head strong {
   min-width: 0;
+  max-height: 25vh;
+  overflow-y: auto;
   font-family: var(--qol-heading);
   font-size: 17px;
   font-weight: 400;
   overflow-wrap: anywhere;
 }
 
+/* Прокручиваются только варианты: вопрос и «Закончить» всегда на виду. */
 .qol-poll__options {
   display: grid;
   gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -167,6 +214,11 @@ body:has(.qol-break) .qol-poll {
   background-color: var(--ui-bg-accented, #3f3f46);
 }
 
+/* Снаружи рамку обрезал бы край списка. */
+.qol-button.qol-poll__option:focus-visible {
+  outline-offset: -2px;
+}
+
 /* Точнее, чем .qol-button:hover: выбранное не гаснет под мышью. */
 .qol-button.qol-poll__option[aria-pressed='true']:not(:disabled) {
   color: var(--qol-on-accent);
@@ -174,7 +226,14 @@ body:has(.qol-break) .qol-poll {
 }
 
 .qol-poll__option--best {
-  box-shadow: inset 0 0 0 1px var(--ui-success, #22c55e);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 2px var(--ui-success, #22c55e);
+}
+
+/* Сброс стилей приложения делает svg блоком, и значок встал бы над названием. */
+.qol-poll__option .qol-icon {
+  display: inline-block;
+  vertical-align: -3px;
 }
 
 .qol-poll__count {

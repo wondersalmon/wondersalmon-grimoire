@@ -1,5 +1,5 @@
-import { createHealthProbe } from './shared/healthProbe';
-import type { ModuleApi } from './shared/vttg';
+import { createHealthProbe } from './healthProbe';
+import type { ModuleApi } from './vttg';
 
 /** Узнаёт, кто на открытой сцене выбыл, а кто нет: у выбывших кончилось здоровье. */
 export function createDefeatedTracker(api: ModuleApi, displayId: string) {

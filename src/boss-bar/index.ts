@@ -1,9 +1,10 @@
 import type { TokenMenuContext, TokenTarget } from '../shared/vttg';
-import { runCleanups } from '../shared/cleanup';
 import type { Feature } from '../shared/featureRunner';
 import { watchChoice } from '../shared/look';
+import { attempt } from '../shared/report';
+import { withCleanups } from '../shared/scope';
 import { openSettings } from '../settings/opener';
-import { addToOverlay } from '../overlay';
+import { addToOverlay } from '../shared/sceneOverlay';
 import BossBars from './BossBars.vue';
 import { BOSS_KEY, createBossTracker, readBossMark } from './bosses';
 import { bossLook } from './look';
@@ -17,15 +18,12 @@ const toTarget = ({ sceneId, tokenId }: TokenMenuContext): TokenTarget => ({
 /** Крупная полоса здоровья отмеченных фишек. Работает с любой игровой системой. */
 export const bossBar: Feature = {
   key: 'boss-bar',
-  start(api) {
-    const cleanups: Array<() => void> = [];
-    const stop = () => runCleanups(cleanups.splice(0).reverse());
-    const tracker = createBossTracker(api);
-    const isBoss = (context: TokenMenuContext) =>
-      readBossMark(api.moduleData.get(toTarget(context), BOSS_KEY)) !== null;
+  start: (api) =>
+    withCleanups((onStop) => {
+      const tracker = createBossTracker(api);
+      const isBoss = (context: TokenMenuContext) =>
+        readBossMark(api.moduleData.get(toTarget(context), BOSS_KEY)) !== null;
 
-    try {
-      const onStop = (cleanup: () => void) => void cleanups.push(cleanup);
       const size = watchChoice(api, onStop, 'boss-bar-size', bossLook['boss-bar-size']);
       const color = watchChoice(api, onStop, 'boss-bar-color', bossLook['boss-bar-color']);
       const fill = watchChoice(api, onStop, 'boss-bar-fill', bossLook['boss-bar-fill']);
@@ -34,47 +32,52 @@ export const bossBar: Feature = {
       api.canvas.registerTokenDecoration({
         id: 'boss-mark',
         create(context) {
-          tracker.syncMark(context);
-          return () => tracker.forget(context.tokenId);
+          tracker.remember(context);
+          return () => tracker.forget(context);
         },
         update: tracker.syncMark,
       });
-      cleanups.push(() => api.canvas.unregisterTokenDecoration('boss-mark'));
+      onStop(() => api.canvas.unregisterTokenDecoration('boss-mark'));
 
       api.canvas.registerTokenDisplay({
         id: 'boss-health',
         component: tracker.HealthProbe,
         placement: 'append',
       });
-      cleanups.push(() => api.canvas.unregisterTokenDisplay('boss-health'));
+      onStop(() => api.canvas.unregisterTokenDisplay('boss-health'));
 
       api.contextMenu.register({
         id: 'boss-show',
         target: 'token',
         group: 'Мастер',
         label: 'Показать босс-бар',
-        icon: 'tabler:skull',
+        icon: 'tabler:crown',
         gmOnly: true,
         isVisible: (context) => !isBoss(context),
         // Имя не подставляем: игроки могли его ещё не знать.
         onSelect: (context) =>
-          api.moduleData.set(toTarget(context), BOSS_KEY, { name: '', since: Date.now() }),
+          attempt(api, 'Не удалось показать босс-бар', () =>
+            api.moduleData.set(toTarget(context), BOSS_KEY, { name: '', since: Date.now() }),
+          ),
       });
-      cleanups.push(() => api.contextMenu.unregister('boss-show'));
+      onStop(() => api.contextMenu.unregister('boss-show'));
 
       api.contextMenu.register({
         id: 'boss-hide',
         target: 'token',
         group: 'Мастер',
         label: 'Убрать босс-бар',
-        icon: 'tabler:skull',
+        icon: 'tabler:crown-off',
         gmOnly: true,
         isVisible: isBoss,
-        onSelect: (context) => api.moduleData.delete(toTarget(context), BOSS_KEY),
+        onSelect: (context) =>
+          attempt(api, 'Не удалось убрать босс-бар', () =>
+            api.moduleData.delete(toTarget(context), BOSS_KEY),
+          ),
       });
-      cleanups.push(() => api.contextMenu.unregister('boss-hide'));
+      onStop(() => api.contextMenu.unregister('boss-hide'));
 
-      cleanups.push(
+      onStop(
         addToOverlay(api, {
           id: 'boss-bar',
           order: 10,
@@ -87,6 +90,7 @@ export const bossBar: Feature = {
             frame,
             isGM: () => api.scene.isGM(),
             configure: () => openSettings('boss-bar'),
+            // Отказ показывает сама полоса.
             rename: (target: TokenTarget, name: string) =>
               api.moduleData.set(target, BOSS_KEY, {
                 since: readBossMark(api.moduleData.get(target, BOSS_KEY))?.since ?? 0,
@@ -96,11 +100,5 @@ export const bossBar: Feature = {
           },
         }),
       );
-    } catch (error) {
-      stop();
-      throw error;
-    }
-
-    return stop;
-  },
+    }),
 };

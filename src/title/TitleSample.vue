@@ -36,7 +36,7 @@ const plays = ref(0);
   >
     <span class="qol-title__text">Три дня спустя</span>
   </div>
-  <button type="button" class="qol-title-sample__play" @click="plays += 1">Показать</button>
+  <button type="button" class="qol-feature__play" @click="plays += 1">Показать</button>
 </template>
 
 <style>
@@ -53,19 +53,5 @@ const plays = ref(0);
 .qol-title-sample .qol-title__text::after {
   width: 34px;
   margin-top: 8px;
-}
-
-.qol-title-sample__play {
-  position: absolute;
-  bottom: 6px;
-  left: 6px;
-  padding: 4px 9px;
-  font: inherit;
-  font-size: 12px;
-  color: #fff;
-  cursor: pointer;
-  background-color: rgb(0 0 0 / 60%);
-  border: 0;
-  border-radius: 6px;
 }
 </style>

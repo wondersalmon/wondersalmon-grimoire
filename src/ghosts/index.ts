@@ -1,5 +1,5 @@
 import type { Feature } from '../shared/featureRunner';
-import { withCleanups } from '../shared/scope';
+import { listen, withCleanups } from '../shared/scope';
 import type {
   CanvasLayerContext,
   ModuleApi,
@@ -10,7 +10,7 @@ import type {
   TokenDecorationContext,
   WorldEntity,
 } from '../shared/vttg';
-import { hasOwner } from '../turnOrder';
+import { hasOwner } from '../shared/turnOrder';
 import { drawGhost } from './drawing';
 import { type Clock, createGhostMemory, type Place } from './memory';
 import { findExit, findObstacles } from './sight';
@@ -89,15 +89,12 @@ function helpPlayers(api: ModuleApi, onStop: (cleanup: () => void) => void): voi
   });
   onStop(() => api.canvas.unregisterTokenDecoration(ID));
 
-  const hookIds = [
-    api.hooks.on('token:moved', announceExit),
-    api.hooks.on('token:deleted', (_sceneId, tokenId) => {
-      // О скрытии уже сообщили, а скрытый с самого начала токен игроки не видели.
-      if (!hidden.get(tokenId)) announce(tokenId);
-      hidden.delete(tokenId);
-    }),
-  ];
-  onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+  listen(api, onStop, 'token:moved', announceExit);
+  listen(api, onStop, 'token:deleted', (_sceneId, tokenId) => {
+    // О скрытии уже сообщили, а скрытый с самого начала токен игроки не видели.
+    if (!hidden.get(tokenId)) announce(tokenId);
+    hidden.delete(tokenId);
+  });
 }
 
 /** Все, кроме персонажей игроков и дружественных существ. */
@@ -221,11 +218,10 @@ function showGhosts(api: ModuleApi, onStop: (cleanup: () => void) => void): void
     }),
   );
 
-  const hookId = api.hooks.on('combat:ended', () => {
+  listen(api, onStop, 'combat:ended', () => {
     memory.clearGhosts();
     redraw();
   });
-  onStop(() => api.hooks.off(hookId));
 
   const timer = setInterval(sample, SAMPLE_MS);
   onStop(() => clearInterval(timer));

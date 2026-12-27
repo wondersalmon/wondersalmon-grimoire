@@ -9,19 +9,35 @@ const NEW = '### Новое\n\n- **Жребий:** Выбирает случай
 
 describe('список изменений', () => {
   it('принимает файл по правилам, пустое «Не выпущено» тоже', () => {
-    expect(findProblems(changelog('## Не выпущено', `## 0.10.0\n\n${NEW}\n\n${FIX}`, `## 0.9.0\n\n${FIX}`))).toEqual([]);
+    expect(
+      findProblems(
+        changelog('## Не выпущено', `## 0.10.0\n\n${NEW}\n\n${FIX}`, `## 0.9.0\n\n${FIX}`),
+      ),
+    ).toEqual([]);
     expect(findProblems(changelog('## Не выпущено').replaceAll('\n', '\r\n'))).toEqual([]);
   });
 
   it.each([
     ['нет «Не выпущено»', changelog(`## 0.1.0\n\n${FIX}`), 'Первым должен идти'],
-    ['чужая группа', changelog('## Не выпущено\n\n### Разное\n\n- **Титр:** Да.'), 'неизвестная группа'],
+    [
+      'чужая группа',
+      changelog('## Не выпущено\n\n### Разное\n\n- **Титр:** Да.'),
+      'неизвестная группа',
+    ],
     ['группы не по порядку', changelog(`## Не выпущено\n\n${FIX}\n\n${NEW}`), 'не по порядку'],
     ['пустая группа', changelog(`## Не выпущено\n\n### Новое\n\n${FIX}`), 'нет пунктов'],
     ['пустая последняя группа', changelog('## Не выпущено\n\n### Новое'), 'нет пунктов'],
-    ['пункт без названия', changelog('## Не выпущено\n\n### Новое\n\n- Просто текст.'), 'не в виде'],
+    [
+      'пункт без названия',
+      changelog('## Не выпущено\n\n### Новое\n\n- Просто текст.'),
+      'не в виде',
+    ],
     ['текст вне группы', changelog('## Не выпущено\n\nПривет.'), 'вне группы'],
-    ['версии не по порядку', changelog('## Не выпущено', `## 0.9.0\n\n${FIX}`, `## 0.10.0\n\n${FIX}`), 'выше'],
+    [
+      'версии не по порядку',
+      changelog('## Не выпущено', `## 0.9.0\n\n${FIX}`, `## 0.10.0\n\n${FIX}`),
+      'выше',
+    ],
     ['пустая версия', changelog('## Не выпущено', '## 0.1.0'), 'пустой раздел'],
     ['не версия', changelog('## Не выпущено', `## Бета\n\n${FIX}`), 'не версия'],
   ])('находит ошибку: %s', (_name, text, expected) => {
@@ -29,7 +45,10 @@ describe('список изменений', () => {
   });
 
   it('выпуск превращает «Не выпущено» в версию, а её текст — в описание', () => {
-    const text = closeUnreleased(changelog(`## Не выпущено\n\n${NEW}`, `## 0.1.0\n\n${FIX}`), '0.2.0');
+    const text = closeUnreleased(
+      changelog(`## Не выпущено\n\n${NEW}`, `## 0.1.0\n\n${FIX}`),
+      '0.2.0',
+    );
     expect(findProblems(text)).toEqual([]);
     expect(notesFor(text, '0.2.0')).toBe(`${NEW}\n`);
     expect(notesFor(text, '0.1.0')).toBe(`${FIX}\n`);
@@ -53,13 +72,16 @@ describe('поиск почты', () => {
 
   it('в правках смотрит только добавленное', () => {
     const masked = 'noreply@github.com';
-    expect(findInPatch(['+++ b/a.md', `+${real}`, `+${masked}`].join('\n'), 'abc')).toEqual(['abc: s…@…']);
+    expect(findInPatch(['+++ b/a.md', `+${real}`, `+${masked}`].join('\n'), 'abc')).toEqual([
+      'abc: s…@…',
+    ]);
     expect(findInPatch(`+${[...real].join('\0')}`, 'abc')).toEqual(['abc: s…@…']);
     expect(findInPatch(`-${real}\n Было`, 'abc')).toEqual([]);
   });
 
   it('пропускает скрытые адреса и версии пакетов', () => {
-    const text = '1+a@users.noreply.github.com noreply@anthropic.com support@github.com git@github.com vue@3.5.48 actions/checkout@3d3c42e';
+    const text =
+      '1+a@users.noreply.github.com noreply@anthropic.com support@github.com git@github.com vue@3.5.48 actions/checkout@3d3c42e';
     expect(findEmails(text)).toEqual([]);
   });
 });

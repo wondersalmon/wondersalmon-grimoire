@@ -1,7 +1,8 @@
-import type { CombatEntry, Encounter } from './shared/vttg';
+import type { CombatEntry, Encounter } from './vttg';
 
 /** Персонаж игрока, а не чудовище мастера. */
-export const hasOwner = ({ ownerIds }: Pick<CombatEntry, 'ownerIds'>): boolean => !!ownerIds?.some(Boolean);
+export const hasOwner = ({ ownerIds }: Pick<CombatEntry, 'ownerIds'>): boolean =>
+  !!ownerIds?.some(Boolean);
 
 /**
  * Кто ходит следующим. `null` — неизвестно: ходить больше некому или порядок в

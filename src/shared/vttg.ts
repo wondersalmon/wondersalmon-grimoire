@@ -1,6 +1,6 @@
 /**
- * Типы той части API модулей VTTG (версия 2), которой пользуются модули
- * репозитория. Официального пакета типов нет, поэтому дополняйте по
+ * Типы той части API модулей VTTG (версия 2), которой пользуется
+ * модуль. Официального пакета типов нет, поэтому дополняйте по
  * документации: https://new.ttg.club/vttg/docs/modules/module-api
  */
 import type { Component } from 'vue';
@@ -182,15 +182,14 @@ export interface Note {
 }
 
 export type JournalOutcome =
-  | { ok: true; noteId: string; pageId?: string }
-  | { ok: false; reason: string };
+  { ok: true; noteId: string; pageId?: string } | { ok: false; reason: string };
 
 export interface SystemLanguage {
   id: string;
   label: string;
 }
 
-/** События, на которые подписываются модули репозитория. */
+/** События, на которые подписывается модуль. */
 export interface HookEvents {
   'floors:changed': (sceneId: string) => void;
   'token:selected': (sceneId: string, tokenIds: readonly string[]) => void;
@@ -215,9 +214,7 @@ export interface HookEvents {
   'preSend:chat': (
     message: OutgoingMessage,
   ) =>
-    | false
-    | void
-    | Partial<Pick<OutgoingMessage, 'content' | 'restrictedContent' | 'moduleData'>>;
+    false | void | Partial<Pick<OutgoingMessage, 'content' | 'restrictedContent' | 'moduleData'>>;
 }
 
 /** Используемая часть контейнера Pixi 8. */
@@ -312,6 +309,14 @@ export interface ToolPointer {
   worldY: number;
   /** 0 — левая кнопка или касание. */
   button: number;
+}
+
+/** Клавиша, нажатая не в поле ввода. */
+export interface ToolKey {
+  key: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
 }
 
 export interface ToolContext {
@@ -432,7 +437,9 @@ export interface ModuleApi {
   };
   moduleData: {
     get(target: DataTarget, key: string): unknown;
+    /** `false` — значение уже такое. Отказ (нет прав, связи или места) бросает ошибку. */
     set(target: DataTarget, key: string, value: unknown): Promise<boolean>;
+    /** `false` — ключа не было. Отказ бросает ошибку. */
     delete(target: DataTarget, key: string): Promise<boolean>;
   };
   /** Разрешение `context-menu`. */
@@ -478,6 +485,8 @@ export interface ModuleApi {
       cursor?: string;
       onPointerDown?(pointer: ToolPointer, context: ToolContext): void;
       onPointerMove?(pointer: ToolPointer, context: ToolContext): void;
+      /** `true` — клавиша обработана, сцена её не трогает. */
+      onKeyDown?(key: ToolKey, context: ToolContext): boolean;
       /** Выбран другой инструмент, нажат Escape или закрыта сцена. */
       onDeactivate?(): void;
     }): string;
@@ -602,11 +611,7 @@ export interface ModuleApi {
       isHidden: boolean;
     }): Promise<JournalOutcome>;
     addPage(noteId: string, page: { title: string; content: string }): Promise<JournalOutcome>;
-    updatePage(
-      noteId: string,
-      pageId: string,
-      patch: { content: string },
-    ): Promise<JournalOutcome>;
+    updatePage(noteId: string, pageId: string, patch: { content: string }): Promise<JournalOutcome>;
   };
   /** Разрешение `socket`. Прислать событие может любой участник: проверяйте данные. */
   socket: {

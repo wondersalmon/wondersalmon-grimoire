@@ -401,7 +401,12 @@ describe('призраки у мастера', () => {
 
     const sent = () => calls.filter(([name]) => name === 'socket.emit');
     expect(sent()).toHaveLength(1);
-    const [, name, payload, options] = sent()[0] as [string, string, { x: number; y: number }, unknown];
+    const [, name, payload, options] = sent()[0] as [
+      string,
+      string,
+      { x: number; y: number },
+      unknown,
+    ];
     expect([name, options]).toEqual([EXIT, { to: ['anna'] }]);
     expect(payload.x).toBeGreaterThan(300);
     expect(payload.x).toBeLessThan(500);

@@ -3,12 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AUTHOR_DELAY, reminder } from '../src/reminder';
-import {
-  isDue,
-  parseReminder,
-  type Reminder,
-  schedule,
-} from '../src/reminder/schedule';
+import { isDue, parseReminder, type Reminder, schedule } from '../src/reminder/schedule';
 import type { CombatEntry, Encounter } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
@@ -57,12 +52,21 @@ afterEach(() => {
 
 describe('срок', () => {
   it('считает раунды от текущего', () => {
-    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 2)).toEqual({ round: 5, lastRound: 5 });
+    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 2)).toEqual({
+      round: 5,
+      lastRound: 5,
+    });
   });
 
   it('ноль раундов — ближайший ход', () => {
-    expect(schedule({ round: 3 }, { actorId: 'rat' }, 'ogre', 0)).toEqual({ round: 3, lastRound: 4 });
-    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 0)).toEqual({ round: 4, lastRound: 4 });
+    expect(schedule({ round: 3 }, { actorId: 'rat' }, 'ogre', 0)).toEqual({
+      round: 3,
+      lastRound: 4,
+    });
+    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 0)).toEqual({
+      round: 4,
+      lastRound: 4,
+    });
   });
 
   it('до первого хода считает от первого раунда', () => {
@@ -153,8 +157,12 @@ describe('напоминание', () => {
   describe('у игрока', () => {
     const own = () => {
       const state = encounter(1);
-      return { ...state, entries: state.entries.map((it) =>
-        it.actorId === 'ogre' ? { ...it, ownerIds: [USER_ID] } : it) };
+      return {
+        ...state,
+        entries: state.entries.map((it) =>
+          it.actorId === 'ogre' ? { ...it, ownerIds: [USER_ID] } : it,
+        ),
+      };
     };
     const at = (index: number, round = 1) => ({ ...own(), currentTurnIndex: index, round });
 
@@ -213,6 +221,21 @@ describe('напоминание', () => {
       }
       expect(notices.at(-1)).toContain('Больше не помещается');
       vi.restoreAllMocks();
+    });
+
+    it('не удалилось: остаётся в списке', async () => {
+      const { api, open, notices } = await plan('Щит спадает', 3);
+      const { set } = api.settings;
+      api.settings.set = () => Promise.reject(new Error('Нет связи'));
+      const view = open();
+      await view.get('li button').trigger('click');
+      await flushPromises();
+      expect(notices.at(-1)).toContain('Не удалось убрать напоминание');
+      expect(view.findAll('li')).toHaveLength(1);
+      api.settings.set = set;
+      await view.get('li button').trigger('click');
+      await flushPromises();
+      expect([view.findAll('li').length, api.settings.get('my-reminders')]).toEqual([0, '']);
     });
 
     it('испорченную настройку считает пустой', async () => {
@@ -303,9 +326,9 @@ describe('напоминание', () => {
     const view = open();
     expect(view.get('li').text()).toContain('раунд 4');
     await view.get('input[type="number"]').setValue('');
-    expect(view.get('.reminder-window__hint').text()).toContain('целое число');
+    expect(view.get('.qol-reminder__hint').text()).toContain('целое число');
     await view.get('input[type="number"]').setValue(2);
-    expect(view.get('.reminder-window__hint').text()).toContain('раунд 3');
+    expect(view.get('.qol-reminder__hint').text()).toContain('раунд 3');
     await view.get('li button').trigger('click');
     await flushPromises();
     expect(view.find('li').exists()).toBe(false);
@@ -321,7 +344,7 @@ describe('напоминание', () => {
       setEncounter(encounter(0, 1, more));
       await view.get('form').trigger('submit');
       await flushPromises();
-      expect(view.get('.reminder-window__hint').text()).toContain('не в бою');
+      expect(view.get('.qol-reminder__hint').text()).toContain('не в бою');
     }
     expect(stored.size).toBe(0);
   });
@@ -350,6 +373,27 @@ describe('напоминание', () => {
     setEncounter(encounter(1, 2));
     setEncounter(encounter(0, 2));
     expect(notices.filter((it) => it === NOTICE)).toHaveLength(1);
+    // О том, что стереть не выходит, говорит один раз, а пробует и дальше.
+    expect(notices.filter((it) => it.includes('Не удалось убрать'))).toHaveLength(1);
+    api.storage.delete = remove;
+    setEncounter(encounter(1, 3));
+    await flushPromises();
+    expect(stored.size).toBe(0);
+  });
+
+  it('не удалилось: остаётся в списке, и убрать можно снова', async () => {
+    const { api, open, stored, notices } = await setup({ stored: [saved()] });
+    const remove = api.storage.delete;
+    api.storage.delete = () => Promise.reject(new Error('Нет связи'));
+    const view = open();
+    await view.get('li button').trigger('click');
+    await flushPromises();
+    expect(notices).toEqual(['Не удалось убрать напоминание: Нет связи']);
+    expect(view.findAll('li')).toHaveLength(1);
+    api.storage.delete = remove;
+    await view.get('li button').trigger('click');
+    await flushPromises();
+    expect([view.findAll('li').length, stored.size]).toEqual([0, 0]);
   });
 
   it('пустое и негодное не сохраняет', async () => {
@@ -406,6 +450,18 @@ describe('напоминание', () => {
       const { setEncounter, messages, notices } = await setup({ stored: [mine] });
       setEncounter(encounter(0, 2));
       expect([messages.length, notices.length]).toEqual([0, 1]);
+      await vi.advanceTimersByTimeAsync(AUTHOR_DELAY * 2);
+      expect(messages).toHaveLength(1);
+    });
+
+    it('второй мастер пишет и тогда, когда запись не стёрлась', async () => {
+      const mine = saved({ audience: 'all', authorId: 'other' });
+      const { api, setEncounter, messages } = await setup({ stored: [mine] });
+      api.storage.delete = () => Promise.reject(new Error('Нет связи'));
+      setEncounter(encounter(0, 2));
+      await vi.advanceTimersByTimeAsync(AUTHOR_DELAY * 2);
+      setEncounter(encounter(1, 2));
+      setEncounter(encounter(0, 2));
       await vi.advanceTimersByTimeAsync(AUTHOR_DELAY * 2);
       expect(messages).toHaveLength(1);
     });

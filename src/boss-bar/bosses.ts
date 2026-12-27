@@ -47,9 +47,12 @@ export function readBossMark(value: unknown): BossMark | null {
  * токена: другого способа узнать его в любой игровой системе у модуля нет.
  */
 export function createBossTracker(api: ModuleApi) {
+  /** Чьё украшение сейчас отвечает за токен: новое VTTG может создать раньше, чем уберёт старое. */
+  const contexts = new Map<string, TokenDecorationContext>();
   const marks = reactive(new Map<string, BossMark & { target: TokenTarget }>());
   const { readings, HealthProbe } = createHealthProbe<Reading>((props) => {
-    const { primaryResource: resource } = props;
+    // Главным система может считать и не здоровье.
+    const resource = props.resources?.find(({ health }) => health) ?? props.primaryResource;
     return {
       entityName: props.entity?.name ?? '',
       mode: props.mode,
@@ -92,6 +95,16 @@ export function createBossTracker(api: ModuleApi) {
     bosses,
     HealthProbe,
     syncMark,
-    forget: (tokenId: string) => void marks.delete(tokenId),
+    /** Украшение создано. */
+    remember(context: TokenDecorationContext): void {
+      contexts.set(context.tokenId, context);
+      syncMark(context);
+    },
+    /** Украшение убрано. */
+    forget(context: TokenDecorationContext): void {
+      if (contexts.get(context.tokenId) !== context) return;
+      contexts.delete(context.tokenId);
+      marks.delete(context.tokenId);
+    },
   };
 }

@@ -31,13 +31,17 @@ async function prepare(version) {
   if (git('branch', '--show-current') !== 'main') fail('Выпускать можно только из ветки main');
   if (git('status', '--porcelain')) fail('Есть незакоммиченные изменения');
   git('fetch', '--quiet', '--tags', 'origin');
-  if (!git('branch', '--remotes', '--list', 'origin/main')) fail('На GitHub ещё нет main: один раз отправьте её, git push -u origin main');
-  if (git('rev-list', '--count', 'HEAD..origin/main') !== '0') fail('В origin/main есть новые коммиты: git pull');
+  if (!git('branch', '--remotes', '--list', 'origin/main'))
+    fail('На GitHub ещё нет main: один раз отправьте её, git push -u origin main');
+  if (git('rev-list', '--count', 'HEAD..origin/main') !== '0')
+    fail('В origin/main есть новые коммиты: git pull');
   // Токену CI нельзя отправлять новые файлы workflow, и main осталась бы старой.
-  if (git('diff', '--name-only', 'origin/main', 'HEAD', '--', '.github')) fail('Изменения в .github сначала отправьте в main: git push origin main');
+  if (git('diff', '--name-only', 'origin/main', 'HEAD', '--', '.github'))
+    fail('Изменения в .github сначала отправьте в main: git push origin main');
   if (git('tag', '--list', `v${version}`)) fail(`Метка v${version} уже есть`);
 
-  if (spawnSync(process.execPath, ['scripts/emails.mjs'], { stdio: 'inherit' }).status !== 0) fail('Сначала уберите почту');
+  if (spawnSync(process.execPath, ['scripts/emails.mjs'], { stdio: 'inherit' }).status !== 0)
+    fail('Сначала уберите почту');
 
   const manifest = await readJson('module.json');
   // Самый первый выпуск идёт с той версией, что уже записана в файлах.
@@ -70,7 +74,9 @@ async function prepare(version) {
     throw new Error(`${cause.message}\nФайлы возвращены как были.`, { cause });
   }
   git('tag', '-a', `v${version}`, '-m', `${manifest.name} ${version}`);
-  console.log(`\nГотово: коммит и метка v${version}. Проверьте dist/${manifest.id}.zip в мире и отправьте метку:`);
+  console.log(
+    `\nГотово: коммит и метка v${version}. Проверьте dist/${manifest.id}.zip в мире и отправьте метку:`,
+  );
   console.log(`  git push origin v${version}`);
   console.log('Релиз и ветку main опубликует CI.');
 }
@@ -79,8 +85,10 @@ async function check(tag) {
   const version = tag?.replace(/^v/, '');
   if (!VERSION.test(version ?? '') || tag !== `v${version}`) fail(`Метка «${tag}» не вида v1.2.3`);
   const manifest = await readJson('module.json');
-  if (manifest.version !== version) fail(`В module.json версия ${manifest.version}, а метка ${tag}`);
-  if (manifest.download !== downloadOf(manifest, version)) fail('Ссылка download ведёт не на этот релиз');
+  if (manifest.version !== version)
+    fail(`В module.json версия ${manifest.version}, а метка ${tag}`);
+  if (manifest.download !== downloadOf(manifest, version))
+    fail('Ссылка download ведёт не на этот релиз');
   if ((await readJson('package.json')).version !== version) fail('В package.json другая версия');
   const notes = notesFor(await read('CHANGELOG.md'), version);
   await mkdir('dist', { recursive: true });

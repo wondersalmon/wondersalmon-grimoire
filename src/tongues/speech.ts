@@ -1,7 +1,8 @@
 import { h, shallowRef } from 'vue';
 
 import { isFeatureEnabled } from '../shared/featureRunner';
-import { withCleanups } from '../shared/scope';
+import { attempt } from '../shared/report';
+import { listen, withCleanups } from '../shared/scope';
 import type { ModuleApi, OutgoingMessage, SystemLanguage } from '../shared/vttg';
 import { addCommand } from '../chat-hint/commands';
 import { RESTORE_DELAY, restoreDraft, toPlainText } from './draft';
@@ -38,8 +39,7 @@ const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace
 export const startTongues = (api: ModuleApi): (() => void) =>
   withCleanups((onStop) => {
     const knowledge = createKnowledge(api);
-    const listeners = createListeners(api, knowledge);
-    onStop(listeners.stop);
+    const listeners = createListeners(api, onStop, knowledge);
 
     const selectedId = shallowRef<string | null>(null);
     const recentIds = shallowRef<readonly string[]>([]);
@@ -51,10 +51,9 @@ export const startTongues = (api: ModuleApi): (() => void) =>
       if (isFeatureEnabled(api, 'group-chat', 'tongues')) return;
       api.notifications.warning('Дальше — обычная речь', 'Мастер выключил языки');
     });
-    const speaker = trackSpeaker(api, () => {
+    const speaker = trackSpeaker(api, onStop, () => {
       if (dropUnknown()) api.notifications.info('Дальше — обычная речь', UNKNOWN_LANGUAGE);
     });
-    onStop(speaker.stop);
     const spoken = shallowRef<Spoken>(knowledge.listSpoken(speaker.id.value));
 
     function update(): void {
@@ -145,24 +144,21 @@ export const startTongues = (api: ModuleApi): (() => void) =>
       return isUnclear ? 'Щёлкните по токену персонажа, за которого говорите' : NO_LANGUAGES;
     }
 
-    const hookIds = [
-      api.hooks.on('preSend:chat', (message) => {
-        try {
-          return translate(message);
-        } catch (error) {
-          // Лучше не отправить, чем показать всем то, что должны были понять не все.
-          console.error(`[${api.moduleId}] Не удалось перевести сообщение`, error);
-          api.notifications.error('Сообщение не ушло', 'Не получилось перевести его на язык');
-          return holdBack(message);
-        }
-      }),
-      // Список слушателей по этому же событию обновит мастер, просить его не нужно.
-      api.hooks.on('actor:updated', () => {
-        if (listeners.isGM) refresh();
-        else update();
-      }),
-    ];
-    onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+    listen(api, onStop, 'preSend:chat', (message) => {
+      try {
+        return translate(message);
+      } catch (error) {
+        // Лучше не отправить, чем показать всем то, что должны были понять не все.
+        console.error(`[${api.moduleId}] Не удалось перевести сообщение`, error);
+        api.notifications.error('Сообщение не ушло', 'Не получилось перевести его на язык');
+        return holdBack(message);
+      }
+    });
+    // Список слушателей по этому же событию обновит мастер, просить его не нужно.
+    listen(api, onStop, 'actor:updated', () => {
+      update();
+      if (listeners.isGM) listeners.publishSoon();
+    });
     onStop(api.settings.onChange('languages', refresh));
 
     api.extensions.register({
@@ -197,7 +193,7 @@ export const startTongues = (api: ModuleApi): (() => void) =>
         const query = argumentsText.trim().toLowerCase();
         if (!query) {
           select(null);
-          return;
+          return undefined;
         }
         update();
         const { languages } = spoken.value;
@@ -210,6 +206,7 @@ export const startTongues = (api: ModuleApi): (() => void) =>
           return known ? `Можно говорить на языках: ${known}` : (describeEmpty() ?? NO_LANGUAGES);
         }
         select(language.id);
+        return undefined;
       },
     });
 
@@ -234,11 +231,10 @@ export const startTongues = (api: ModuleApi): (() => void) =>
             languages: knowledge.listOwn(),
             knownIds: knowledge.listKnown({ id: entityId }).map(({ id }) => id),
             async onSave(languageIds: string[]) {
-              const isSaved = await knowledge.setKnown(entityId, languageIds);
-              if (!isSaved) {
-                api.notifications.error('Языки не сохранились');
-                return;
-              }
+              const isSaved = await attempt(api, 'Языки не сохранились', () =>
+                knowledge.setKnown(entityId, languageIds),
+              );
+              if (!isSaved) return;
               api.modals.close(openedId);
               refresh();
             },

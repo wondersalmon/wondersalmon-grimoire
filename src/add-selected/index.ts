@@ -1,3 +1,4 @@
+import { addToCombat, ensureCombat } from '../shared/combat';
 import type { Feature } from '../shared/featureRunner';
 import { reportFailure } from '../shared/report';
 import { withCleanups } from '../shared/scope';
@@ -6,8 +7,6 @@ import type { SceneToken } from '../shared/vttg';
 
 const KEY = 'b';
 const MENU_ITEM = 'add-to-combat';
-/** Сколько ждать, пока сервер начнёт бой. */
-const START_TIMEOUT = 5000;
 
 /** Клавиша B и пункт меню токена: добавляют в бой, а если его нет, сначала начинают. */
 export const addSelected: Feature = {
@@ -18,8 +17,12 @@ export const addSelected: Feature = {
 
       const selection = trackSelection(api);
       onStop(selection.stop);
-      /** Кого добавить, когда начнётся бой. */
-      let waiting: { entityIds: string[]; until: number } | null = null;
+      const stopping = new AbortController();
+      onStop(() => stopping.abort());
+      const { signal } = stopping;
+      /** Кого ещё добавить. Пока сервер отвечает, новые нажатия только пополняют список. */
+      const queued = new Set<string>();
+      let isBusy = false;
 
       /** Кого из них ещё нет в бою. У одного актёра может быть несколько токенов. */
       function findNewcomers(entityIds: readonly string[]): string[] {
@@ -27,38 +30,59 @@ export const addSelected: Feature = {
         return [...new Set(entityIds)].filter((id) => !present.has(id));
       }
 
-      function add(entityIds: readonly string[]): void {
+      async function add(entityIds: readonly string[]): Promise<void> {
         const newcomers = findNewcomers(entityIds);
         if (newcomers.length === 0) {
           api.notifications.info('Все они уже в бою');
           return;
         }
-        api.combat.add(newcomers);
-        api.notifications.success('Добавлено в бой', `Участников: ${newcomers.length}`);
+        const { length: count } = await addToCombat(api, newcomers, signal);
+        if (signal.aborted) return;
+        if (count === newcomers.length) {
+          api.notifications.success('Добавлено в бой', `Участников: ${count}`);
+        } else {
+          api.notifications.warning(
+            'Не все попали в бой',
+            `Сервер подтвердил ${count} из ${newcomers.length}. Проверьте трекер инициативы`,
+          );
+        }
       }
 
-      function attempt(action: () => void): void {
+      /** Начинает бой, если его нет, и добавляет всех, кого успели выбрать. */
+      async function addQueued(): Promise<void> {
+        if (isBusy) return;
+        isBusy = true;
         try {
-          action();
+          const isStarted = await ensureCombat(api, signal);
+          if (signal.aborted) return;
+          if (!isStarted) {
+            api.notifications.error('Бой не начался', 'Сервер не ответил. Попробуйте ещё раз');
+            return;
+          }
+          while (queued.size > 0 && !signal.aborted) {
+            const entityIds = [...queued];
+            queued.clear();
+            await add(entityIds);
+          }
         } catch (error) {
           reportFailure(api, 'Не удалось добавить в бой', error);
+        } finally {
+          queued.clear();
+          isBusy = false;
         }
       }
 
       const listEntities = (tokens: readonly SceneToken[]): string[] =>
         tokens.flatMap(({ actorId }) => actorId ?? []);
 
-      const addOrStart = (entityIds: string[]) =>
-        attempt(() => {
-          if (entityIds.length === 0) {
-            api.notifications.info('Сначала выделите токены');
-          } else if (api.combat.getEncounter()?.isActive) {
-            add(entityIds);
-          } else {
-            waiting = { entityIds, until: Date.now() + START_TIMEOUT };
-            api.combat.start();
-          }
-        });
+      function addOrStart(entityIds: string[]): void {
+        if (entityIds.length === 0) {
+          api.notifications.info('Сначала выделите токены');
+          return;
+        }
+        entityIds.forEach((id) => queued.add(id));
+        void addQueued();
+      }
 
       /** Меню знает только токен под мышью. Токен вне выделения добавляем один. */
       function listClicked(tokenId: string): string[] {
@@ -67,13 +91,6 @@ export const addSelected: Feature = {
         const tokens = api.scene.getCurrentScene()?.tokens ?? [];
         return listEntities(tokens.filter(({ id }) => id === tokenId));
       }
-
-      const startHook = api.hooks.on('combat:started', () => {
-        const queued = waiting;
-        waiting = null;
-        if (queued && Date.now() <= queued.until) attempt(() => add(queued.entityIds));
-      });
-      onStop(() => api.hooks.off(startHook));
 
       api.keybindings.register({
         key: KEY,

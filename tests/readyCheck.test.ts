@@ -8,11 +8,7 @@ import { readyCheck } from '../src/ready-check';
 import { type BreakRoom, createBreakRoom } from '../src/ready-check/breakRoom';
 import BreakPanel from '../src/ready-check/BreakPanel.vue';
 import { readState } from '../src/ready-check/protocol';
-import {
-  createWorldPause,
-  LATE_TIMEOUT,
-  PAUSE_TIMEOUT,
-} from '../src/ready-check/worldPause';
+import { createWorldPause, LATE_TIMEOUT, PAUSE_TIMEOUT } from '../src/ready-check/worldPause';
 import type { WorldEntity } from '../src/shared/vttg';
 import { createApi } from './fakeApi';
 
@@ -203,7 +199,9 @@ describe('перерыв', () => {
     expect(bard.room.current.value).toBeNull();
     const state = { id: 'x', revision: 1, elapsed: 0, remaining: null, people: [] };
     expect(readState(state)).toEqual(state);
-    expect(readState({ ...state, people: [{ userId: 'a', name: 'А', status: 'спит' }] })).toBeNull();
+    expect(
+      readState({ ...state, people: [{ userId: 'a', name: 'А', status: 'спит' }] }),
+    ).toBeNull();
   });
 });
 
@@ -407,7 +405,15 @@ describe('пауза мира, когда сервер отвечает не с�
     });
     const { api, notices } = createApi();
     const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-    return { api, notices, store, button, pass, clicks: () => clicks, pause: createWorldPause(api) };
+    return {
+      api,
+      notices,
+      store,
+      button,
+      pass,
+      clicks: () => clicks,
+      pause: createWorldPause(api),
+    };
   }
   afterEach(() => void (document.body.innerHTML = ''));
 
@@ -551,9 +557,20 @@ describe('панель перерыва', () => {
         remaining: null,
         people: [{ ...person, avatar }],
       })!.people[0]!.avatar;
-    expect(read('/assets/a.png')).toBe('/assets/a.png');
-    for (const url of ['https://evil.example/a.png', '//evil.example/a.png', '/\\evil.example/a']) {
-      expect(read(url)).toBeUndefined();
+    for (const path of ['/assets/a.png', 'assets/a.png', 'портреты/Лира 1.png']) {
+      expect(read(path)).toBe(path);
+    }
+    const foreign = ['https://evil.example/a.png', '//evil.example/a.png', '/\\evil.example/a'];
+    // Табуляцию и перевод строки браузер из адреса выбрасывает.
+    const sly = [
+      '/\t/evil.example/a.png',
+      '\t//evil.example/a.png',
+      '\t/evil.example',
+      '/\n/evil.example/a',
+      '/\r/evil.example/a',
+    ];
+    for (const url of [...foreign, ...sly, 'data:image/png,a', '']) {
+      expect(read(url), JSON.stringify(url)).toBeUndefined();
     }
   });
 
@@ -579,10 +596,21 @@ describe('панель перерыва', () => {
     const [gm] = [join('gm', true), join('bard')];
     gm.room.open();
     const panel = mountPanel(gm.room);
+    const idle = vi.getTimerCount();
     await panel.findAll('footer button')[0]!.trigger('click');
+    expect(vi.getTimerCount()).toBe(idle + 1);
     vi.advanceTimersByTime(1000);
     await nextTick();
     expect(panel.get('[role="timer"]').text()).toBe('4:59');
+    const pressed = () => panel.findAll('footer [aria-pressed="true"]').map((it) => it.text());
+    expect(pressed()).toEqual(['5']);
+    gm.room.setCountdown(10);
+    await nextTick();
+    expect(pressed()).toEqual([]);
+    vi.advanceTimersByTime(10 * 60_000);
+    await nextTick();
+    expect(panel.get('[role="timer"]').text()).toBe('время вышло');
+    expect(vi.getTimerCount()).toBe(0);
 
     await panel.get('.qol-break__person').trigger('click');
     expect(statuses(gm)).toEqual({ bard: 'back' });

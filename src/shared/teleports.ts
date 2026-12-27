@@ -1,4 +1,4 @@
-import type { Point } from './shared/vttg';
+import type { Point } from './vttg';
 
 /** За это время VTTG успевает сообщить о переносе. */
 const LIFETIME = 3000;
@@ -23,7 +23,9 @@ export function markTeleport(
   operation: symbol,
   isPlaced = true,
 ): void {
-  landings.set(tokenId, { x, y, operation, isPlaced, until: Date.now() + LIFETIME });
+  const now = Date.now();
+  for (const [id, { until }] of landings) if (until < now) landings.delete(id);
+  landings.set(tokenId, { x, y, operation, isPlaced, until: now + LIFETIME });
 }
 
 /** Куда модуль только что отправил токен. В данных сцены он может быть ещё на старом месте. */

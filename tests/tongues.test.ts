@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PUBLISH_DELAY } from '../src/tongues/listeners';
+import LanguagePicker from '../src/tongues/LanguagePicker.vue';
 import { RESTORE_DELAY } from '../src/tongues/draft';
 import { garble } from '../src/tongues/garble';
 import { startTongues } from '../src/tongues/speech';
@@ -38,8 +40,7 @@ function setup({ isGM = false, settings = {} as Record<string, SettingValue>, ow
     { id: 'goblin', name: 'Гоблин', entityType: 'actor', ownerIds: [] },
   );
   stop = startTongues(fake.api);
-  const speak = (language: string) =>
-    fake.commands.get('язык')!.run({ argumentsText: language });
+  const speak = (language: string) => fake.commands.get('язык')!.run({ argumentsText: language });
   const send = (message: OutgoingMessage) => fake.emit('preSend:chat', message)[0];
   return { ...fake, speak, send };
 }
@@ -63,7 +64,9 @@ describe('руны вместо речи', () => {
   });
 
   it('повтор в речи не виден в рунах', () => {
-    const words = garble('мельница '.repeat(40)).split(/[ ,.]+/).filter(({ length }) => length > 4);
+    const words = garble('мельница '.repeat(40))
+      .split(/[ ,.]+/)
+      .filter(({ length }) => length > 4);
     expect(new Set(words).size).toBe(words.length);
   });
 
@@ -82,7 +85,9 @@ describe('руны вместо речи', () => {
   });
 
   it('не пропускает настоящий текст через разметку', () => {
-    expect(garble('<p title="Мельница">Иди <b>туда</b></p><img alt="Мельница">')).toMatch(RUNES_ONLY);
+    expect(garble('<p title="Мельница">Иди <b>туда</b></p><img alt="Мельница">')).toMatch(
+      RUNES_ONLY,
+    );
     expect(garble('<img alt="Мельница">')).toBe('…');
     expect(garble('?!')).toBe('…');
     expect(garble('Там 🔥👨‍👩‍👧❤️!')).toMatch(RUNES_ONLY);
@@ -91,7 +96,9 @@ describe('руны вместо речи', () => {
 
 /** Всё, что написано в открытом списке языков. */
 const listOptions = (): string[] =>
-  [...document.querySelectorAll('.tongues-list__scroll > *')].map((it) => it.textContent.trim());
+  [...document.querySelectorAll('.qol-tongues-list__scroll > *')].map((it) =>
+    it.textContent.trim(),
+  );
 
 describe('выбор языка у поля чата', () => {
   const languages = (count: number) =>
@@ -101,35 +108,68 @@ describe('выбор языка у поля чата', () => {
     const { slots, ...fake } = setup({ isGM: true });
     fake.languages.all = languages(count);
     const picker = mount(slots.get('chat:composer-actions')!, { attachTo: document.body });
-    const toggle = picker.get('.tongues__toggle');
+    const toggle = picker.get('.qol-tongues__toggle');
     await toggle.trigger('click');
     const press = async (label: string) => {
-      const items = [...document.querySelectorAll<HTMLElement>('.tongues-list__item')];
+      const items = [...document.querySelectorAll<HTMLElement>('.qol-tongues-list__item')];
       items.find((it) => it.textContent.trim() === label)!.click();
       await nextTick();
     };
     const type = async (text: string) => {
-      const input = document.querySelector<HTMLInputElement>('.tongues-list__search')!;
+      const input = document.querySelector<HTMLInputElement>('.qol-tongues-list__search')!;
       input.value = text;
       input.dispatchEvent(new Event('input'));
       await nextTick();
       return input;
     };
-    const isOpen = () => document.querySelector('.tongues-list') !== null;
+    const isOpen = () => document.querySelector('.qol-tongues-list') !== null;
     return { ...fake, picker, toggle, press, type, isOpen };
   }
   afterEach(() => document.body.replaceChildren());
 
+  it('отодвигает поле чата под строку языка и возвращает его на место', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(24);
+    const field = document.body.appendChild(document.createElement('div'));
+    field.className = 'chat-input-root';
+    const props = {
+      languages: languages(3),
+      hint: null,
+      selectedId: 'id-1',
+      recentIds: [],
+      onOpen() {},
+      onPick() {},
+    };
+    const picker = mount(LanguagePicker, { attachTo: field, props });
+    const margin = async () => {
+      await nextTick();
+      await nextTick();
+      return field.style.marginTop;
+    };
+    expect(await margin()).toBe('8px');
+    await picker.setProps({ selectedId: null });
+    expect(await margin()).toBe('');
+    await picker.setProps({ selectedId: 'id-1' });
+    expect(await margin()).toBe('8px');
+    // Языков в мире не осталось: кнопка пропадает вместе со строкой.
+    await picker.setProps({ languages: [], selectedId: null });
+    expect(await margin()).toBe('');
+    await picker.setProps(props);
+    expect(await margin()).toBe('8px');
+    picker.unmount();
+    expect(field.style.marginTop).toBe('');
+    vi.restoreAllMocks();
+  });
+
   it('короткий список показывает целиком, без поиска', async () => {
     const { picker, press, send, isOpen } = await open(3);
-    expect(document.querySelector('.tongues-list__search')).toBeNull();
+    expect(document.querySelector('.qol-tongues-list__search')).toBeNull();
     expect(listOptions()).toEqual(['Обычная речь', 'Язык 0', 'Язык 1', 'Язык 2']);
     await press('Язык 1');
     expect(isOpen()).toBe(false);
-    expect(picker.get('.tongues__current').text()).toBe('Язык: Язык 1');
+    expect(picker.get('.qol-tongues__current').text()).toBe('Язык: Язык 1');
     expect((send(typed('Тайна')) as OutgoingMessage).content).toContain('Язык 1');
-    await picker.get('.tongues__reset').trigger('click');
-    expect(picker.find('.tongues__badge').exists()).toBe(false);
+    await picker.get('.qol-tongues__reset').trigger('click');
+    expect(picker.find('.qol-tongues__badge').exists()).toBe(false);
     expect(send(typed('Привет'))).toBeUndefined();
     picker.unmount();
   });
@@ -140,9 +180,14 @@ describe('выбор языка у поля чата', () => {
       await press(label);
       await toggle.trigger('click');
     }
-    expect(listOptions().slice(0, 6)).toEqual(
-      ['Обычная речь', 'Недавние', 'Язык 4', 'Язык 3', 'Язык 2', 'Все'],
-    );
+    expect(listOptions().slice(0, 6)).toEqual([
+      'Обычная речь',
+      'Недавние',
+      'Язык 4',
+      'Язык 3',
+      'Язык 2',
+      'Все',
+    ]);
     await type('нет такого');
     expect(listOptions()).toEqual(['Такого языка нет']);
     const input = await type('ЯЗЫК 11');
@@ -150,7 +195,7 @@ describe('выбор языка у поля чата', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     await nextTick();
     expect(isOpen()).toBe(false);
-    expect(picker.get('.tongues__current').text()).toBe('Язык: Язык 11');
+    expect(picker.get('.qol-tongues__current').text()).toBe('Язык: Язык 11');
     picker.unmount();
   });
 
@@ -168,7 +213,7 @@ describe('выбор языка у поля чата', () => {
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     await nextTick();
     expect(isOpen()).toBe(false);
-    expect(picker.find('.tongues__badge').exists()).toBe(false);
+    expect(picker.find('.qol-tongues__badge').exists()).toBe(false);
     picker.unmount();
   });
 });
@@ -184,7 +229,9 @@ describe('языки', () => {
     const sent = send(typed('У мельницы')) as OutgoingMessage;
     expect(sent.content).toBe('У мельницы <em><em><em>Эльфийский</em></em></em>');
     expect(sent.restrictedContent!.userIds.sort()).toEqual(['friend', USER_ID]);
-    expect(sent.restrictedContent!.fallbackContent).toMatch(/ <em><em><em>Незнакомый язык<\/em><\/em><\/em>$/);
+    expect(sent.restrictedContent!.fallbackContent).toMatch(
+      / <em><em><em>Незнакомый язык<\/em><\/em><\/em>$/,
+    );
     expect(sent.restrictedContent!.fallbackContent).not.toMatch(/мельниц|Эльф/i);
   });
 
@@ -299,8 +346,11 @@ describe('языки', () => {
     emit('actor:updated', entities[0]!);
     const picker = mount(slots.get('chat:composer-actions')!, { attachTo: document.body });
     const options = () => listOptions();
-    await picker.get('.tongues__toggle').trigger('click');
-    expect(options()).toEqual(['Обычная речь', 'Щёлкните по токену персонажа, за которого говорите']);
+    await picker.get('.qol-tongues__toggle').trigger('click');
+    expect(options()).toEqual([
+      'Обычная речь',
+      'Щёлкните по токену персонажа, за которого говорите',
+    ]);
     expect(speak('эльф')).toMatch(/^Щёлкните/);
     emit('render:actor-sheet', 'ranger');
     await nextTick();
@@ -336,17 +386,44 @@ describe('языки', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('первую перемену у персонажей мастер сохраняет сразу, остальные одним разом', () => {
+    vi.useFakeTimers();
+    const { emit, calls, languages } = setup({ isGM: true });
+    const count = calls.length;
+    const change = (known: typeof languages.all) => {
+      languages.known.ranger = known;
+      emit('actor:updated', {} as never);
+    };
+    // Первая перемена уходит сразу: забывший язык не должен читать чужую речь.
+    change([]);
+    expect(calls).toHaveLength(count + 1);
+    change(languages.all);
+    change([]);
+    change(languages.all);
+    expect(calls).toHaveLength(count + 1);
+    vi.advanceTimersByTime(PUBLISH_DELAY);
+    expect(calls).toHaveLength(count + 2);
+    change([]);
+    stop();
+    vi.advanceTimersByTime(PUBLISH_DELAY);
+    expect(calls).toHaveLength(count + 2);
+    vi.useRealTimers();
+  });
+
   it.each([
     ['функцию выключили', { tongues: false }, 1],
     ['выключили весь подраздел', { 'group-chat': false, tongues: true }, 1],
     ['участник вышел из мира', { 'group-chat': true, tongues: true }, 0],
-  ])('предупреждает о выбранном языке, только если функцию выключил мастер: %s', (_, settings, count) => {
-    const { speak, notices } = setup({ settings });
-    speak('эльф');
-    stop();
-    const warnings = notices.filter((text) => String(text).includes('Дальше — обычная речь'));
-    expect(warnings).toHaveLength(count);
-  });
+  ])(
+    'предупреждает о выбранном языке, только если функцию выключил мастер: %s',
+    (_, settings, count) => {
+      const { speak, notices } = setup({ settings });
+      speak('эльф');
+      stop();
+      const warnings = notices.filter((text) => String(text).includes('Дальше — обычная речь'));
+      expect(warnings).toHaveLength(count);
+    },
+  );
 
   it('предупреждает и того, чей язык сбросился, а сообщения он ещё не отправил', () => {
     const { speak, emit, notices } = setup({ isGM: true, settings: { tongues: false } });
@@ -497,5 +574,30 @@ describe('языки', () => {
     const sent = fake.send(typed('Засада')) as OutgoingMessage;
     expect(sent.restrictedContent!.userIds).toEqual(['friend']);
     form.unmount();
+  });
+
+  it('окно языков закрывается без изменений и остаётся открытым при отказе', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const settings = { languages: 'Эльфийский' };
+    const fake = setup({ isGM: true, own: true, settings });
+    const { set } = fake.api.moduleData;
+    const save = async () => {
+      await fake.menu.get('languages')!.onSelect({ entityId: 'ranger' });
+      const { component, props } = fake.modals.get('modal')!;
+      const form = mount(component, { props });
+      await form.get('form').trigger('submit');
+      await flushPromises();
+      form.unmount();
+    };
+    await save();
+    await save();
+    expect([fake.modals.size, fake.notices.join().includes('не сохранились')]).toEqual([0, false]);
+
+    fake.api.moduleData.set = () => Promise.reject(new Error('Нет связи'));
+    await save();
+    expect(fake.modals.size).toBe(1);
+    expect(fake.notices.at(-1)).toBe('Языки не сохранились: Нет связи');
+    fake.api.moduleData.set = set;
+    vi.restoreAllMocks();
   });
 });

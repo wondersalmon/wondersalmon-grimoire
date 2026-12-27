@@ -1,5 +1,5 @@
 import type { Feature } from '../shared/featureRunner';
-import { withCleanups } from '../shared/scope';
+import { listen, withCleanups } from '../shared/scope';
 import type {
   CanvasLayerContext,
   GridSettings,
@@ -44,8 +44,9 @@ interface Origin extends Stop {
 
 /**
  * Контур на месте, где токен начал ход, пройденные клетки и расстояние над ним самим.
- * VTTG показывает клетки, только пока фишку тащат, и только тому, кто её тащит. VTTG сообщает только начало и конец перемещения, поэтому
- * обход угла одним перетаскиванием выглядит прямой.
+ * Сам VTTG показывает клетки, только пока токен тащат, и только тому, кто его тащит.
+ * Модулю он сообщает лишь начало и конец перемещения, поэтому обход угла одним
+ * перетаскиванием выглядит прямой.
  */
 export const turnOrigin: Feature = {
   key: ID,
@@ -96,32 +97,30 @@ export const turnOrigin: Feature = {
         if (left) left.time = now.time;
       }
 
-      function addStop(sceneId: string, tokenId: string, { x, y }: Point): void {
-        if (origin?.sceneId !== sceneId || origin.tokenId !== tokenId) return;
-        const { stops } = origin;
+      function addStop(start: Origin, { x, y }: Point): void {
+        const { stops, tokenId } = start;
         const floorId = findToken(tokenId)?.floorId ?? 'base';
         const stop = { x, y, floorId, time: Date.now() };
-        if (stops.length >= MAX_STOPS || isSamePlace(stops.at(-1) ?? origin, stop)) return;
+        if (stops.length >= MAX_STOPS || isSamePlace(stops.at(-1) ?? start, stop)) return;
         stops.push(stop);
         dropped = [];
-        dropCorrection(origin);
+        dropCorrection(start);
       }
 
       /**
        * `token:moved` приходит раньше, чем меняются данные сцены, поэтому этаж остановки
        * уточняем здесь. Токен сменил этаж на месте — это ещё одна остановка.
        */
-      function changeFloor(sceneId: string, tokenId: string, floorId: string): void {
-        if (origin?.sceneId !== sceneId || origin.tokenId !== tokenId) return;
-        const { stops } = origin;
+      function changeFloor(start: Origin, floorId: string): void {
+        const { stops } = start;
         if (Date.now() - (dropped.at(-1)?.time ?? 0) < SAME_MOVE) stops.push(...dropped);
         dropped = [];
         const last = stops.at(-1);
-        const { x, y, floorId: from } = last ?? origin;
+        const { x, y, floorId: from } = last ?? start;
         if (from === floorId) return;
         if (last && Date.now() - last.time < SAME_MOVE) last.floorId = floorId;
         else if (stops.length < MAX_STOPS) stops.push({ x, y, floorId, time: Date.now() });
-        dropCorrection(origin);
+        dropCorrection(start);
       }
 
       /**
@@ -159,20 +158,27 @@ export const turnOrigin: Feature = {
       }
 
       /** Начало хода, если его пора показывать на этой сцене: токен на виду и сдвинулся. */
-      function findMoved(sceneId: string): Origin | null {
+      function findMoved(sceneId: string, position?: Point): Origin | null {
         if (origin?.sceneId !== sceneId) return null;
         const token = findToken(origin.tokenId);
         const { x, y, floorId } = origin;
         if (!token || (token.hidden && !api.scene.isGM())) return null;
+        const end = position ?? token;
         const isBack =
-          origin.stops.length === 0 && token.x === x && token.y === y && (token.floorId ?? 'base') === floorId;
+          origin.stops.length === 0 &&
+          end.x === x &&
+          end.y === y &&
+          (token.floorId ?? 'base') === floorId;
         return isBack ? null : origin;
       }
 
-      function draw({ scene, grid, getViewedFloor }: CanvasLayerContext, outline: PixiGraphics): void {
+      function draw(
+        { scene, grid, getViewedFloor }: CanvasLayerContext,
+        outline: PixiGraphics,
+        moved = findMoved(scene.id),
+      ): void {
         outline.clear();
-        const moved = findMoved(scene.id);
-        if (!moved) return;
+        if (moved?.sceneId !== scene.id) return;
         const { id: viewedId } = getViewedFloor();
         drawPath(outline, moved, grid.settings, viewedId);
         if (moved.floorId !== viewedId) return;
@@ -188,11 +194,12 @@ export const turnOrigin: Feature = {
       function drawLabel(
         { scene, grid: { settings }, getViewedFloor }: CanvasLayerContext,
         label: PixiText,
+        moved = findMoved(scene.id),
       ): void {
         label.visible = false;
-        const moved = findMoved(scene.id);
-        const last = moved?.stops.at(-1);
-        if (!moved || last?.floorId !== getViewedFloor().id) return;
+        if (moved?.sceneId !== scene.id) return;
+        const last = moved.stops.at(-1);
+        if (last?.floorId !== getViewedFloor().id) return;
 
         const speed = readSpeed(tokens.get(moved.tokenId)?.getEntity(), settings);
         const path = describePath([moved, ...moved.stops], speed, settings);
@@ -204,9 +211,9 @@ export const turnOrigin: Feature = {
         label.visible = true;
       }
 
-      function redraw(): void {
-        layers.forEach((outline, context) => draw(context, outline));
-        labels.forEach((label, context) => drawLabel(context, label));
+      function redraw(moved = origin && findMoved(origin.sceneId)): void {
+        layers.forEach((outline, context) => draw(context, outline, moved));
+        labels.forEach((label, context) => drawLabel(context, label, moved));
       }
 
       function forget(): void {
@@ -218,6 +225,7 @@ export const turnOrigin: Feature = {
         id: 'turn-origin-size',
         create(context) {
           tokens.set(context.tokenId, context);
+          if (context.sceneId === origin?.sceneId && context.tokenId === origin.tokenId) redraw();
           return () => {
             if (tokens.get(context.tokenId) === context) tokens.delete(context.tokenId);
           };
@@ -270,26 +278,27 @@ export const turnOrigin: Feature = {
       });
       onStop(() => api.canvas.unregisterLayer(LABEL_ID));
 
-      const hookIds = [
-        api.hooks.on('combat:turn-started', ({ actorId }) => {
-          remember(actorId);
-          redraw();
-        }),
-        api.hooks.on('combat:ended', forget),
-        api.hooks.on('token:moved', (sceneId, tokenId, position, previous) => {
-          // Вошли в мир посреди хода: его начала мы не видели, считаем с этого места.
-          const turn = origin ? null : api.combat.getCurrentTurn();
-          if (turn) remember(turn.actorId);
-          if (turn && origin?.tokenId === tokenId) Object.assign(origin, { x: previous.x, y: previous.y });
-          addStop(sceneId, tokenId, position);
-          redraw();
-        }),
-        api.hooks.on('token:floor-changed', (sceneId, tokenId, floorId) => {
-          changeFloor(sceneId, tokenId, floorId);
-          redraw();
-        }),
-        api.hooks.on('token:deleted', redraw),
-      ];
-      onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+      listen(api, onStop, 'combat:turn-started', ({ actorId }) => {
+        remember(actorId);
+        redraw();
+      });
+      listen(api, onStop, 'combat:ended', forget);
+      listen(api, onStop, 'token:moved', (sceneId, tokenId, position, previous) => {
+        // Вошли в мир посреди хода: его начала мы не видели, считаем с этого места.
+        const turn = origin ? null : api.combat.getCurrentTurn();
+        if (turn) remember(turn.actorId);
+        if (origin?.sceneId !== sceneId || origin.tokenId !== tokenId) return;
+        if (turn) Object.assign(origin, { x: previous.x, y: previous.y });
+        addStop(origin, position);
+        redraw(findMoved(sceneId, position));
+      });
+      listen(api, onStop, 'token:floor-changed', (sceneId, tokenId, floorId) => {
+        if (origin?.sceneId !== sceneId || origin.tokenId !== tokenId) return;
+        changeFloor(origin, floorId);
+        redraw();
+      });
+      listen(api, onStop, 'token:deleted', (sceneId, tokenId) => {
+        if (origin?.sceneId === sceneId && origin.tokenId === tokenId) redraw(null);
+      });
     }),
 };

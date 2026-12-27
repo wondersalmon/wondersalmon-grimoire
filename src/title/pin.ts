@@ -1,5 +1,6 @@
 import { watch } from 'vue';
 
+import { listen } from '../shared/scope';
 import type { ModuleApi } from '../shared/vttg';
 import type { Caption } from './caption';
 
@@ -63,13 +64,10 @@ export function createPin(
       if (pinnedId !== null && isId(userId)) announce(pinnedId, true, [userId]);
     }),
   );
-  const hookIds = [
-    api.hooks.on('chat:message-deleted', release),
-    api.hooks.on('chat:cleared', () => {
-      if (pinnedId !== null) release(pinnedId);
-    }),
-  ];
-  onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+  listen(api, onStop, 'chat:message-deleted', release);
+  listen(api, onStop, 'chat:cleared', () => {
+    if (pinnedId !== null) release(pinnedId);
+  });
   // История чата может прийти позже ответа о закреплении, и хука о ней нет.
   onStop(watch(() => api.chat.getMessages().length, apply));
 

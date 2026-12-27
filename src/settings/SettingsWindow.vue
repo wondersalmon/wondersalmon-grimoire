@@ -14,7 +14,7 @@ const props = defineProps<{
   featureKey?: string;
 }>();
 
-const { values, save } = useSettingValues(props.api);
+const { values, save } = useSettingValues(props.api, props.sections);
 const definitions = new Map(props.api.settings.list().map((it) => [it.key, it]));
 
 const hasFeature = (it: Section) =>
@@ -143,7 +143,8 @@ async function step(direction: 1 | -1): Promise<void> {
   font-weight: 600;
 }
 
-.qol-group label {
+/* Только заголовок: у полей в карточках функций свой `label`. */
+.qol-group h3 label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0 10px;
@@ -154,7 +155,7 @@ async function step(direction: 1 | -1): Promise<void> {
 }
 
 .qol-group__title {
-  color: var(--qol-accent);
+  color: var(--qol-accent-text);
 }
 
 .qol-group small {
@@ -168,7 +169,7 @@ async function step(direction: 1 | -1): Promise<void> {
   margin: 12px 0 0;
 }
 
-.qol-group--off label {
+.qol-group--off h3 label {
   grid-template-columns: minmax(0, 1fr) auto;
   padding: 10px 14px;
   border: 1px solid var(--ui-border, #3f3f46);

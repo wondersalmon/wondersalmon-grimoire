@@ -1,8 +1,8 @@
 import type { Feature } from '../shared/featureRunner';
 import { withCleanups } from '../shared/scope';
 import { addCommand } from '../chat-hint/commands';
-import { addToOverlay } from '../overlay';
-import { readUserName } from '../ready-check/userName';
+import { addToOverlay } from '../shared/sceneOverlay';
+import { readUserName } from '../shared/userName';
 import { sendPoll } from './pollMessage';
 import PollPanel from './PollPanel.vue';
 import { createPollRoom } from './pollRoom';
@@ -36,7 +36,7 @@ export const poll: Feature = {
           }
           const question = parseQuestion(argumentsText);
           if (typeof question === 'string') return question;
-          if (!sendPoll(api, question)) return 'Сообщение не отправилось';
+          return sendPoll(api, question) ? undefined : 'Сообщение не отправилось';
         },
       });
     }),

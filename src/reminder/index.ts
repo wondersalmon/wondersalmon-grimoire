@@ -2,12 +2,12 @@ import { h, markRaw, shallowRef } from 'vue';
 
 import type { Feature } from '../shared/featureRunner';
 import { reportFailure } from '../shared/report';
-import { withCleanups } from '../shared/scope';
+import { listen, withCleanups } from '../shared/scope';
 import type { CombatTurn, Encounter, TokenMenuContext } from '../shared/vttg';
 import { createPersonalStore } from './personalStore';
 import ReminderWindow from './ReminderWindow.vue';
 import { type Draft, type Due, isDue, type Reminder, schedule } from './schedule';
-import { createReminderStore } from './store';
+import { createReminderStore, type Removal } from './store';
 
 const ID = 'reminder';
 /** Столько другие мастера ждут сообщения автора, прежде чем написать за него. */
@@ -41,13 +41,30 @@ export const reminder: Feature = {
         modalIds.forEach((modalId) => api.modals.close(modalId));
       });
 
-      /** Возвращает `false`, если записи в мире уже не было. */
-      async function drop(it: Reminder): Promise<boolean> {
+      async function drop(it: Reminder): Promise<Removal | 'failed'> {
         try {
           return await store.remove(it);
         } catch (error) {
           if (!isStopped) reportFailure(api, 'Не удалось убрать напоминание', error);
-          return false;
+          return 'failed';
+        }
+      }
+
+      /** Сработавшие. Запись, которую не удалось стереть, второй раз не сработает. */
+      const fired = new Set<string>();
+      /** Чьё удаление уже не вышло: пробуем снова, но больше об этом не говорим. */
+      const stuck = new Set<string>();
+      /** Стирает ненужное без участия человека. */
+      async function sweep(it: Reminder): Promise<Removal | 'failed'> {
+        if (!stuck.has(it.id)) {
+          const removal = await drop(it);
+          if (removal === 'failed') stuck.add(it.id);
+          return removal;
+        }
+        try {
+          return await store.remove(it);
+        } catch {
+          return 'failed';
         }
       }
 
@@ -81,12 +98,10 @@ export const reminder: Feature = {
 
       async function fire(due: Reminder): Promise<void> {
         // Сначала убрать: сбой уведомления не должен повторить напоминание.
-        const removal = drop(due);
+        fired.add(due.id);
+        const removal = sweep(due);
         const actorName = due.actorName || findName(due.actorId);
-        api.notifications.info(
-          actorName ? `Напоминание: ${actorName}` : 'Напоминание',
-          due.text,
-        );
+        api.notifications.info(actorName ? `Напоминание: ${actorName}` : 'Напоминание', due.text);
         if (due.audience === 'none') return;
         if (due.authorId === userId) {
           send(due);
@@ -94,18 +109,24 @@ export const reminder: Feature = {
         }
         // Уведомление видит каждый мастер, а сообщение в чате нужно одно. Записи уже
         // нет — её убрал автор: напоминание сработало у него или отменено.
-        if (!(await removal) || isStopped) return;
-        const timer = setTimeout(() => {
-          timers.delete(timer);
-          send(due);
-        }, AUTHOR_DELAY * (1 + Math.random()));
+        // Если же стереть не вышло, автора может не быть на связи: пишем и тогда.
+        if ((await removal) === 'gone' || isStopped) return;
+        const timer = setTimeout(
+          () => {
+            timers.delete(timer);
+            send(due);
+          },
+          AUTHOR_DELAY * (1 + Math.random()),
+        );
         timers.add(timer);
       }
 
       function check(turn: CombatTurn): void {
         const state = api.combat.getEncounter();
         const entries = state?.id === turn.encounterId ? state.entries : null;
-        const due = store.reminders.value.filter((it) => isDue(it, turn, entries));
+        const due = store.reminders.value.filter(
+          (it) => !fired.has(it.id) && isDue(it, turn, entries),
+        );
         for (const it of due) void fire(it);
       }
 
@@ -117,8 +138,10 @@ export const reminder: Feature = {
         const state = encounter.value;
         // После входа в мир бой приходит не сразу: `null` ещё не значит, что его нет.
         if (!isLoaded || !state) return;
-        const old = store.reminders.value.filter((it) => it.encounterId !== state.id);
-        for (const it of old) void drop(it);
+        const old = store.reminders.value.filter(
+          (it) => it.encounterId !== state.id || fired.has(it.id),
+        );
+        for (const it of old) void sweep(it);
         if (isCaughtUp) return;
         isCaughtUp = true;
         const turn = api.combat.getCurrentTurn();
@@ -137,17 +160,14 @@ export const reminder: Feature = {
         catchUp();
       }
 
-      const hookIds = [
-        api.hooks.on('combat:updated', (state) => {
-          encounter.value = state;
-          catchUp();
-        }),
-        api.hooks.on('combat:turn-started', (turn) => {
-          // Пока список не прочитан, этот ход проверит `catchUp`.
-          if (isLoaded) check(turn);
-        }),
-      ];
-      onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+      listen(api, onStop, 'combat:updated', (state) => {
+        encounter.value = state;
+        catchUp();
+      });
+      listen(api, onStop, 'combat:turn-started', (turn) => {
+        // Пока список не прочитан, этот ход проверит `catchUp`.
+        if (isLoaded) check(turn);
+      });
       onStop(store.onForeignChange(() => void load()));
 
       function findEntry({ sceneId, tokenId }: TokenMenuContext) {

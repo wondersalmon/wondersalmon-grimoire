@@ -7,7 +7,9 @@ export function toPlainText(html: string): string {
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   body.querySelectorAll('script, style').forEach((element) => element.remove());
   // Пометка языка из чата (см. tongues/speech.ts) иначе слилась бы с речью.
-  body.querySelectorAll('em > em:only-child > em:only-child').forEach((mark) => mark.replaceWith(`(${mark.textContent})`));
+  body
+    .querySelectorAll('em > em:only-child > em:only-child')
+    .forEach((mark) => mark.replaceWith(`(${mark.textContent})`));
   body.querySelectorAll('br').forEach((element) => element.replaceWith('\n'));
   body.querySelectorAll(BLOCKS).forEach((element) => element.append('\n'));
   return body.textContent
@@ -15,6 +17,20 @@ export function toPlainText(html: string): string {
     .replace(/ *\n */g, '\n')
     .replace(/\n{2,}/g, '\n')
     .trim();
+}
+
+/**
+ * Есть ли в сообщении текст. VTTG спрашивает это у каждой строки чата при каждой отрисовке,
+ * поэтому полный разбор — только там, где без него не понять.
+ */
+export function hasText(html: string): boolean {
+  const text = html
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(?:"[^"]*"|'[^']*'|[^'"<>])*>/g, '')
+    .trim();
+  // Остались одни сущности: среди них бывают и пробелы.
+  if (/^(?:&[^;\s]+;\s*)+$/.test(text)) return toPlainText(html) !== '';
+  return text !== '';
 }
 
 /** Чужой текст в Markdown остаётся текстом: ни заголовков, ни вставок, ни HTML. */

@@ -3,5 +3,10 @@
   "world": "Grimoire test",
   "gm": "Administrator",
   "player": "Игрок",
-  "scenarios": ["tests/world/table.mjs", "tests/world/combat.mjs"]
+  "scenarios": [
+    "tests/world/table.mjs",
+    "tests/world/combat.mjs",
+    "tests/world/sight.mjs",
+    "tests/world/desk.mjs"
+  ]
 }

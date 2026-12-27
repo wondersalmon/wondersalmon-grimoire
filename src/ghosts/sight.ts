@@ -24,8 +24,16 @@ export function findObstacles(
     )
     .flatMap(({ points = [] }) =>
       Array.from({ length: Math.max(0, points.length / 2 - 1) }, (_, index) => {
-        const [x1, y1, x2, y2] = points.slice(index * 2, index * 2 + 4) as [number, number, number, number];
-        return [{ x: x1, y: y1 }, { x: x2, y: y2 }] as const;
+        const [x1, y1, x2, y2] = points.slice(index * 2, index * 2 + 4) as [
+          number,
+          number,
+          number,
+          number,
+        ];
+        return [
+          { x: x1, y: y1 },
+          { x: x2, y: y2 },
+        ] as const;
       }),
     );
 }

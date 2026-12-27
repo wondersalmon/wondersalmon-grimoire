@@ -1,0 +1,6 @@
+dist/
+docs/dev/
+vttg-report/
+package-lock.json
+# Тексты пишем руками: переносы и таблицы в них не трогаем.
+*.md
