@@ -1,4 +1,4 @@
-import { reactive, watch } from 'vue';
+import { reactive, shallowRef, watch } from 'vue';
 
 import type { Box } from '../gather/places';
 import { addToOverlay } from '../overlay';
@@ -9,7 +9,7 @@ import type { CanvasGrid, PixiGraphics, Point } from '../shared/vttg';
 import { trackTokenSizes } from '../tokenSizes';
 import { type Creature, findCreature, listCreatureNames } from '../worldStore';
 import { createScatter, planSquad, toCenter } from './aim';
-import { createChoice } from './choice';
+import { createChoice, type SquadChoice } from './choice';
 import { joinCombat } from './combat';
 import { findNextNumber, toBaseName } from './names';
 import SquadBar from './SquadBar.vue';
@@ -126,7 +126,12 @@ export const squad: Feature = {
         if (failure) reportFailure(api, 'Не все в отряде получили номера', failure);
       }
 
-      async function place(creature: Creature, spot: Recent, isHidden: boolean): Promise<string[]> {
+      /** `count` — сколько просили: мест на карте могло найтись меньше. */
+      async function place(
+        creature: Creature,
+        spot: Recent,
+        { count, isHidden }: Pick<SquadChoice, 'count' | 'isHidden'>,
+      ): Promise<string[]> {
         const results = await Promise.allSettled(
           spot.boxes.map((box) =>
             api.tokens.placeCopy(spot.sceneId, {
@@ -143,8 +148,10 @@ export const squad: Feature = {
         );
         const placed = results.flatMap((it) => (it.status === 'fulfilled' ? it.value.creatureId : []));
         const failure = results.find((it) => it.status === 'rejected');
-        if (failure) {
-          reportFailure(api, `Поставлено ${placed.length} из ${results.length}`, failure.reason);
+        const summary = `Поставлено ${placed.length} из ${count}`;
+        if (failure) reportFailure(api, summary, failure.reason);
+        else if (placed.length < count) {
+          api.notifications.warning('Не всем хватило места', summary);
         }
         nameCopies(toBaseName(creature.name), placed, spot);
         return placed;
@@ -169,6 +176,8 @@ export const squad: Feature = {
         const choice = reactive(createChoice());
         const scatter = createScatter();
         let aim: Aim | null = null;
+        /** Скольким нашлось место под мышью. `null` — мышь ещё не на карте. */
+        const fitting = shallowRef<number | null>(null);
 
         function plan({ point, grid, floorId }: Aim) {
           const current = api.scene.getCurrentScene();
@@ -190,11 +199,12 @@ export const squad: Feature = {
         }
 
         function draw(): void {
+          const boxes = aim ? plan(aim) : [];
+          fitting.value = aim && boxes.length;
           if (!ghosts || ghosts.destroyed) return;
           ghosts.clear();
-          if (!aim) return;
           const span = Math.max(1, Math.ceil(creature.scale));
-          for (const box of plan(aim)) {
+          for (const box of boxes) {
             const { x, y } = toCenter(box);
             const radius = ((box.size / span) * creature.scale) / 2 - 2;
             ghosts
@@ -213,6 +223,7 @@ export const squad: Feature = {
             name: toBaseName(creature.name) || 'Отряд',
             hitPointsNote: describeHitPoints(creature),
             choice,
+            fitting,
             onCancel: () => finish(),
           },
         });
@@ -251,15 +262,12 @@ export const squad: Feature = {
             }
             const { count, isHidden, isFighting } = choice;
             finish();
-            if (boxes.length < count) {
-              api.notifications.warning('Не всем хватило места', `Поставлено: ${boxes.length}`);
-            }
             const spot = { sceneId, floorId, boxes, names: [], until: Date.now() + RECENT_TIME };
             recent.push(spot);
             placing = placing
               .then(async () => {
                 if (stopping.signal.aborted) return;
-                const placed = await place(creature, spot, isHidden);
+                const placed = await place(creature, spot, { count, isHidden });
                 if (!isFighting) return;
                 joining = joining
                   .then(() => join(placed))

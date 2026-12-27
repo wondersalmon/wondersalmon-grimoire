@@ -28,7 +28,7 @@ const fields = computed(() =>
     return definition ? [{ ...definition, label: shortLabel(definition.label) }] : [];
   }),
 );
-/** «Как было» возвращает только оформление: набранный мастером текст стёрся бы без отмены. */
+/** «По умолчанию» возвращает только оформление: набранный мастером текст стёрся бы без отмены. */
 const choices = computed(() => fields.value.filter(({ type }) => type === 'select'));
 /** Вариант по умолчанию всегда первый. */
 const defaultOf = ({ options }: SettingDefinition) => options?.[0]?.value ?? '';
@@ -50,12 +50,21 @@ async function change(field: SettingDefinition, event: Event): Promise<void> {
   }
 }
 
+/** Названия полей, которые не удалось сбросить. */
+const unsaved = ref<string[]>([]);
+
 async function reset(): Promise<void> {
+  const failed: string[] = [];
   for (const field of choices.value) {
     const value = defaultOf(field);
-    if ((props.values[field.key] ?? '') !== value && !(await props.save(field.key, value))) return;
+    if ((props.values[field.key] ?? '') === value) continue;
+    if (!(await props.save(field.key, value))) failed.push(field.label);
   }
+  unsaved.value = failed;
 }
+
+/** Команды отдельно от остального текста: их нельзя разрывать переносом. */
+const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
 </script>
 
 <template>
@@ -97,7 +106,12 @@ async function reset(): Promise<void> {
       </div>
     </div>
 
-    <p v-if="isHintOpen" class="qol-feature__hint">{{ entry.hint.replaceAll('/', '/\u2060') }}</p>
+    <p v-if="isHintOpen" class="qol-feature__hint">
+      <template v-for="(part, index) in hintParts" :key="index">
+        <span v-if="index % 2" class="qol-feature__command">{{ part }}</span>
+        <template v-else>{{ part }}</template>
+      </template>
+    </p>
 
     <div v-if="isLookOpen" class="qol-feature__look">
       <div v-if="entry.sample" class="qol-feature__sample">
@@ -119,8 +133,11 @@ async function reset(): Promise<void> {
           <small v-if="field.description && field.type !== 'select'">{{ field.description }}</small>
         </label>
         <button v-if="isChanged" type="button" class="qol-feature__reset" @click="reset">
-          Как было
+          По умолчанию
         </button>
+        <small v-if="isChanged && unsaved.length > 0" role="alert">
+          Не сброшено: {{ unsaved.join(', ') }}
+        </small>
       </div>
     </div>
   </div>
@@ -229,6 +246,10 @@ async function reset(): Promise<void> {
   overflow-wrap: anywhere;
   background-color: var(--ui-bg-elevated, #27272a);
   border-radius: 8px;
+}
+
+.qol-feature__command {
+  white-space: nowrap;
 }
 
 .qol-feature__look {

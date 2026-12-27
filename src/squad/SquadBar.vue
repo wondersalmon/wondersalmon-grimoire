@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { ShallowRef } from 'vue';
+
 import { MAX_COUNT, type SquadChoice } from './choice';
 
 defineProps<{
@@ -7,6 +9,8 @@ defineProps<{
   hitPointsNote: string;
   /** Плашка меняет его сама. */
   choice: SquadChoice;
+  /** Скольким хватает места под мышью. */
+  fitting: Readonly<ShallowRef<number | null>>;
   onCancel: () => void;
 }>();
 
@@ -86,6 +90,10 @@ function onType(choice: SquadChoice, event: Event): void {
       </div>
       <div class="qol-muted squad-bar__note">
         Щёлкните по карте, чтобы поставить<template v-if="hitPointsNote"> · {{ hitPointsNote }}</template>
+      </div>
+      <!-- Пока мышь не на карте, места не считаны. -->
+      <div v-if="fitting.value !== null && fitting.value < choice.count" class="squad-bar__note" role="status">
+        Поместится {{ fitting.value }} из {{ choice.count }}
       </div>
     </div>
   </Teleport>

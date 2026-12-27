@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attach } from '../src/attach';
 import { gather } from '../src/gather';
 import { findPlaces } from '../src/gather/places';
-import { REDRAW_DELAY } from '../src/tokenMover';
+import { createTokenMover, REDRAW_DELAY } from '../src/tokenMover';
 import type { Feature } from '../src/shared/featureRunner';
 import { createApi } from './fakeApi';
 
@@ -268,5 +268,43 @@ describe('прикрепление', () => {
     select('horse');
     expect(menu.get('attach')!.isVisible!(context('bag'))).toBe(false);
     expect(menu.get('attach')!.isVisible!(context('horse'))).toBe(false);
+  });
+
+  it('отказ у одного не мешает прикрепить остальных, а об откреплении сообщает', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fake = setup([attach]);
+    for (const [index, id] of ['horse', 'a', 'b', 'c'].entries()) fake.add(id, index * 100);
+    fake.select('a', 'b', 'c');
+    const { set } = fake.api.moduleData;
+    fake.api.moduleData.set = (target, ...rest) =>
+      JSON.stringify(target).includes('"b"') ? Promise.reject(new Error('Нет связи')) : set(target, ...rest);
+    await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+    const isLinked = (id: string) => fake.menu.get('detach')!.isVisible!(fake.context(id));
+    expect(['a', 'b', 'c'].map(isLinked)).toEqual([true, false, true]);
+    expect(fake.notices).toEqual(['Не удалось прикрепить: 1 из 3: Нет связи']);
+
+    fake.api.moduleData.delete = () => Promise.reject(new Error('Нет связи'));
+    await fake.menu.get('detach')!.onSelect(fake.context('a'));
+    expect(fake.notices.at(-1)).toBe('Не удалось открепить токен: Нет связи');
+    vi.restoreAllMocks();
+  });
+});
+
+describe('перерисовка после переноса', () => {
+  it('у каждой сцены своя', () => {
+    vi.useFakeTimers();
+    const { api, add, calls } = setup([]);
+    add('a', 0);
+    const mover = createTokenMover(api, 'test');
+    const token = api.scene.getCurrentScene()!.tokens[0]!;
+    mover.move('scene', token, { x: 100, y: 0 }, { animate: false });
+    vi.advanceTimersByTime(REDRAW_DELAY - 100);
+    // Перенос на другой сцене не откладывает первый и не забирает его токены.
+    mover.move('other', token, { x: 0, y: 0 }, { animate: false });
+    calls.length = 0;
+    vi.advanceTimersByTime(100);
+    expect(calls.map(([name, sceneId]) => [name, sceneId])).toEqual([['tokens.move', 'scene']]);
+    mover.stop();
+    vi.useRealTimers();
   });
 });

@@ -19,11 +19,19 @@ const options = computed(() =>
     return { label, count, names, isBest: !!counts && count > 0 && count === Math.max(...counts) };
   }),
 );
+/** Итог словами для программ чтения с экрана. */
+const result = computed(() => {
+  if (!poll.value?.counts) return '';
+  const counts = options.value.map(({ label, count }) => `${label} — ${count}`).join(', ');
+  return `Голосование закончено. ${poll.value.text}: ${counts}`;
+});
 </script>
 
 <template>
   <!-- Слой модуля лежит под паузой, а голосовать можно и на ней. -->
   <Teleport to="body">
+    <!-- Стоит на странице заранее: появившуюся вместе с текстом программы чтения с экрана пропускают. -->
+    <p class="qol-poll-result" role="status">{{ result }}</p>
     <section v-if="poll" class="qol-panel qol-poll" aria-label="Голосование">
       <header class="qol-poll__head">
         <strong>{{ poll.text }}</strong>
@@ -68,7 +76,7 @@ const options = computed(() =>
           </button>
         </template>
         <span v-else class="qol-muted">
-          {{ room.myVote.value === null ? 'Выберите вариант' : 'Голос отправлен, его можно сменить' }}
+          {{ room.myVote.value === null ? 'Выберите вариант' : 'Ваш выбор. Его можно сменить' }}
         </span>
       </footer>
     </section>
@@ -76,6 +84,16 @@ const options = computed(() =>
 </template>
 
 <style>
+.qol-poll-result {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .qol-poll {
   position: fixed;
   /* Выше быстрых ячеек и плашки «Ваш ход». */

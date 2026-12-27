@@ -1,5 +1,5 @@
 import type { Feature } from '../shared/featureRunner';
-import { withCleanups } from '../shared/scope';
+import { listen, withCleanups } from '../shared/scope';
 import type { ChatMessage } from '../shared/vttg';
 import { addCommand } from '../chat-hint/commands';
 import { createCaption } from './caption';
@@ -30,13 +30,12 @@ export const title: Feature = {
         return message ? readText(message) : null;
       });
 
-      const hookId = api.hooks.on('chat:message', (message) => {
+      listen(api, onStop, 'chat:message', (message) => {
         const text = readText(message);
         if (text === null) return;
         pin.replace();
         caption.show(text, message.id);
       });
-      onStop(() => api.hooks.off(hookId));
 
       if (!isGM) return;
       addCommand(api, onStop, {

@@ -237,6 +237,9 @@ export function createApi(
     moduleData: {
       get: (target, key) => tokenData.get(dataKey(target, key)),
       set: async (target, key, value) => {
+        // Как и VTTG: значение уже такое, менять нечего.
+        const isSame = JSON.stringify(tokenData.get(dataKey(target, key))) === JSON.stringify(value);
+        if (isSame) return false;
         tokenData.set(dataKey(target, key), value);
         updateDecorations();
         return true;

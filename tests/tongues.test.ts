@@ -498,4 +498,29 @@ describe('языки', () => {
     expect(sent.restrictedContent!.userIds).toEqual(['friend']);
     form.unmount();
   });
+
+  it('окно языков закрывается без изменений и остаётся открытым при отказе', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const settings = { languages: 'Эльфийский' };
+    const fake = setup({ isGM: true, own: true, settings });
+    const { set } = fake.api.moduleData;
+    const save = async () => {
+      await fake.menu.get('languages')!.onSelect({ entityId: 'ranger' });
+      const { component, props } = fake.modals.get('modal')!;
+      const form = mount(component, { props });
+      await form.get('form').trigger('submit');
+      await flushPromises();
+      form.unmount();
+    };
+    await save();
+    await save();
+    expect([fake.modals.size, fake.notices.join().includes('не сохранились')]).toEqual([0, false]);
+
+    fake.api.moduleData.set = () => Promise.reject(new Error('Нет связи'));
+    await save();
+    expect(fake.modals.size).toBe(1);
+    expect(fake.notices.at(-1)).toBe('Языки не сохранились: Нет связи');
+    fake.api.moduleData.set = set;
+    vi.restoreAllMocks();
+  });
 });

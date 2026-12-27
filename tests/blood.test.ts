@@ -36,8 +36,8 @@ const display = (patch: Partial<TokenDisplayProps> = {}): TokenDisplayProps => (
 let cleanup = () => {};
 afterEach(() => cleanup());
 
-function setup(isGM = true) {
-  const fake = createApi({}, { isGM, moduleId: MODULE_ID });
+function setup() {
+  const fake = createApi({}, { moduleId: MODULE_ID });
   const stop = blood.start(fake.api);
   const floor = fake.openFloor('blood');
   fake.addToken(token, { x: 100, y: 200 });
@@ -132,10 +132,11 @@ describe('пятна крови', () => {
   });
 
   it('игрок видит пятна, но сам не записывает и кнопки не имеет', async () => {
-    const { api, floor, setHits, slots, stains } = setup(false);
-    await setHits(4);
-    expect(stains()).toHaveLength(0);
-    expect(slots.has(SLOT)).toBe(false);
+    const { api, slots, displays, decorations, openFloor } = createApi({}, { isGM: false, moduleId: MODULE_ID });
+    const stop = blood.start(api) as () => void;
+    cleanup = stop;
+    const floor = openFloor('blood');
+    expect([slots.has(SLOT), displays.size, decorations.size]).toEqual([false, 0, 0]);
 
     const stain = { seed: 'a', x: 1, y: 2, radius: 30, kind: 'ooze' };
     await api.scene.floors.update('scene', 'base', {
@@ -265,6 +266,82 @@ describe('пятна крови', () => {
     await setHits(3);
     expect(floor.visible()).toHaveLength(1);
     consoleError.mockRestore();
+  });
+
+  describe('запись опоздала', () => {
+    /** Первая запись зависает и применяется, только когда велят. Остальные идут как обычно. */
+    async function hang(fake: ReturnType<typeof setup>) {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.useFakeTimers();
+      const { api } = fake;
+      const { update } = api.scene.floors;
+      let arrive = () => {};
+      api.scene.floors.update = (...args) =>
+        new Promise((resolve) => {
+          arrive = () => void update(...args).then(resolve);
+        });
+      await fake.setHits(4);
+      api.scene.floors.update = update;
+      await vi.advanceTimersByTimeAsync(20_000);
+      vi.useRealTimers();
+      return async () => {
+        arrive();
+        await flushPromises();
+      };
+    }
+    const press = async ({ slots }: ReturnType<typeof setup>) => {
+      const button = mount(slots.get(SLOT) as Component);
+      await button.find('button').trigger('click');
+      await flushPromises();
+      button.unmount();
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it('после очистки и нового удара остаётся только новый', async () => {
+      const fake = setup();
+      const arrive = await hang(fake);
+      await press(fake);
+      await fake.setHits(3);
+      const [fresh] = fake.stains();
+      await arrive();
+      expect(fake.stains()).toEqual([fresh]);
+      expect(fake.floor.visible()).toHaveLength(1);
+    });
+
+    it('очистка пустого с виду этажа тоже действует', async () => {
+      const fake = setup();
+      const arrive = await hang(fake);
+      await press(fake);
+      await arrive();
+      expect(fake.stains()).toEqual([]);
+    });
+
+    it('без новых записей своё пятно оставляет', async () => {
+      const fake = setup();
+      const arrive = await hang(fake);
+      await arrive();
+      expect(fake.stains()).toHaveLength(1);
+    });
+  });
+
+  it('сообщает, если стёрлись не на всех этажах', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { api, floors, setHits, slots, stains, notices } = setup();
+    const stain = { seed: 'a', x: 1, y: 2, radius: 30, kind: 'ooze' };
+    floors.set('roof', { id: 'roof', moduleData: { 'wondersalmon-grimoire': { blood: [stain] } } });
+    await setHits(4);
+    const { update } = api.scene.floors;
+    api.scene.floors.update = async (sceneId, floorId, patch) => {
+      if (floorId === 'base') throw new Error('forbidden');
+      return update(sceneId, floorId, patch);
+    };
+    const button = mount(slots.get(SLOT) as Component);
+    await button.find('button').trigger('click');
+    await flushPromises();
+    expect([stains().length, stains('roof').length]).toEqual([1, 0]);
+    expect(notices.join()).toContain('Пятна крови убраны не со всех этажей');
+    button.unmount();
+    vi.restoreAllMocks();
   });
 
   it('рост максимума и смена существа — не удар', async () => {

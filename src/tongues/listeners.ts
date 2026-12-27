@@ -57,7 +57,11 @@ function readListeners(value: unknown): Listeners | null {
  * список собирает мастер. Лежит он в настройке мира, а не идёт сокетом: сокетом
  * любой игрок мог бы прислать поддельный список и прочитать чужую речь.
  */
-export function createListeners(api: ModuleApi, knowledge: Knowledge) {
+export function createListeners(
+  api: ModuleApi,
+  onStop: (cleanup: () => void) => void,
+  knowledge: Knowledge,
+) {
   const isGM = api.scene.isGM();
 
   let lastDropped = '';
@@ -91,9 +95,11 @@ export function createListeners(api: ModuleApi, knowledge: Knowledge) {
     else api.socket.emit('listeners:ask', null, { to: 'gm' });
   };
 
-  const unsubscribe = api.socket.on('listeners:ask', () => {
-    if (isGM) void publish();
-  });
+  onStop(
+    api.socket.on('listeners:ask', () => {
+      if (isGM) void publish();
+    }),
+  );
   refresh();
 
   return {
@@ -104,6 +110,5 @@ export function createListeners(api: ModuleApi, knowledge: Knowledge) {
       const saved = isGM ? null : readListeners(api.settings.get(SETTING));
       return (saved ?? knowledge.mapListeners())[languageId] ?? [];
     },
-    stop: unsubscribe,
   };
 }

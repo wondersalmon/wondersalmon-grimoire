@@ -1,5 +1,6 @@
 import { shallowRef, watch } from 'vue';
 
+import { listen, withCleanups } from '../shared/scope';
 import type { ModuleApi } from '../shared/vttg';
 import { type Poll, readPoll, sendResult } from './pollMessage';
 
@@ -111,23 +112,22 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     votes.value = new Map(votes.value).set(userId, { name, option });
   }
 
-  const hookIds = [
-    api.hooks.on('chat:message', refresh),
-    api.hooks.on('chat:message-updated', refresh),
-    api.hooks.on('chat:message-deleted', refresh),
-    api.hooks.on('chat:cleared', refresh),
-  ];
-  const unsubscribers = [
-    () => hookIds.forEach((hookId) => api.hooks.off(hookId)),
-    () => clearTimeout(resultTimer),
-    api.socket.on('poll:vote', takeVote),
-    api.socket.on('poll:ask', (payload) => {
-      const pollId = (payload as { pollId?: unknown } | null)?.pollId;
-      if (pollId === current.value?.id && myVote.value !== null) send(myVote.value);
-    }),
+  const stop = withCleanups((onStop) => {
+    listen(api, onStop, 'chat:message', refresh);
+    listen(api, onStop, 'chat:message-updated', refresh);
+    listen(api, onStop, 'chat:message-deleted', refresh);
+    listen(api, onStop, 'chat:cleared', refresh);
+    onStop(() => clearTimeout(resultTimer));
+    onStop(api.socket.on('poll:vote', takeVote));
+    onStop(
+      api.socket.on('poll:ask', (payload) => {
+        const pollId = (payload as { pollId?: unknown } | null)?.pollId;
+        if (pollId === current.value?.id && myVote.value !== null) send(myVote.value);
+      }),
+    );
     // История чата может прийти уже после запуска модуля, и хука о ней нет.
-    watch(() => api.chat.getMessages().length, refresh, { immediate: true }),
-  ];
+    onStop(watch(() => api.chat.getMessages().length, refresh, { immediate: true }));
+  });
 
   return {
     current,
@@ -156,7 +156,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
       }
     },
     hide,
-    stop: () => unsubscribers.forEach((unsubscribe) => unsubscribe()),
+    stop,
   };
 }
 

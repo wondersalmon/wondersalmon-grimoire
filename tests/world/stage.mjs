@@ -20,6 +20,10 @@ export const creature = (current, max = 20) => ({
  */
 export async function withTable({ gm, player, fixture, check, eventually }, play) {
   const before = await gm.state();
+  // До первого изменения в мире: иначе уборка завершила бы чужой бой.
+  if (before.combat?.isActive) {
+    throw new Error('В мире уже идёт бой. Закончите его сами и запустите сценарий ещё раз');
+  }
   const authors = [before.user.id, (await player.state()).user.id];
   const extraTidy = [];
   let isOver = false;
@@ -34,7 +38,28 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
         },
       ]),
     );
-  const seenEvent = before.lastEvent;
+  /** С какого события идёт сценарий. `null` — до него не дошло. */
+  let playedFrom = null;
+  /** Сообщения сценария: кто написал и после какого события. */
+  const said = [];
+  /** Бой сценария. Любой другой — чужой. */
+  let ownCombatId = null;
+  /** Запоминает, что сценарий сделал сам: только это уборка и тронет. */
+  const track = (user, authorId) => ({
+    ...user,
+    async say(...args) {
+      said.push({ authorId, after: (await gm.state()).lastEvent });
+      return user.say(...args);
+    },
+    async call(name, ...args) {
+      const result = await user.call(name, ...args);
+      if (name === 'combat.start') {
+        await gm.wait('!!api.combat.getEncounter()?.isActive');
+        ownCombatId = (await gm.state()).combat?.id ?? null;
+      }
+      return result;
+    },
+  });
   const scene = { scene: 'Сценарии', width: 1000, height: 800 };
   const made = {};
   try {
@@ -63,9 +88,10 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
       `api.scene.getCurrentScene()?.id === ${json(sceneId)} && api.scene.getCurrentScene().tokens.length === 3`,
     );
     const [hero, rat, second] = ['[тест] Герой', made.rat, `${made.rat} #2`].map((key) => tokens[key]);
+    playedFrom = (await gm.state()).lastEvent;
     const work = play({
-      gm: guard(gm),
-      player: guard(player),
+      gm: guard(track(gm, authors[0])),
+      player: guard(track(player, authors[1])),
       check,
       eventually,
       sceneId,
@@ -100,21 +126,38 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
       }
     };
     for (const [what, action] of extraTidy) await tidy(what, () => action({ gm, player }));
-    // Чужой бой `fixture` не тронет: подготовка стола не началась бы, если бы он уже шёл.
-    await tidy('бой', async () => {
-      if ((await gm.state()).combat?.isActive) await gm.call('combat.end');
-      await gm.wait('!api.combat.getEncounter()?.isActive');
-    });
+    if (ownCombatId !== null) {
+      await tidy('бой', async () => {
+        const { combat } = await gm.state();
+        if (!combat?.isActive || combat.id !== ownCombatId) return;
+        await gm.call('combat.end');
+        await gm.wait('!api.combat.getEncounter()?.isActive');
+      });
+    }
+    // При чужом бое `fixture` откажется сама.
     await tidy('токены', () => fixture({ ...scene, tokens: [] }));
     if (made.hero) await tidy('герой', () => gm.call('actors.remove', made.hero));
     if (made.rat) await tidy('крыса', () => gm.call('creatures.remove', made.rat));
-    await tidy('чат', async () => {
-      // По имени события ищутся по части, а писать в чат во время сценария могли и другие.
-      const messages = (await gm.events({ name: 'chat:message', after: seenEvent })).filter(
-        ({ name, args }) => name === 'chat:message' && authors.includes(args[0].authorId),
-      );
-      for (const { args } of messages) await tidy('сообщение чата', () => gm.call('chat.deleteMessage', args[0].id));
-    });
+    if (playedFrom !== null) {
+      await tidy('чат', async () => {
+        // По имени события ищутся по части, поэтому сверяем его целиком.
+        const list = async (after) =>
+          (await gm.events({ name: 'chat:message', after }))
+            .filter(({ name, args }) => name === 'chat:message' && authors.includes(args[0].authorId))
+            .map(({ args }) => args[0]);
+        const own = new Set();
+        // Написанное руками под теми же учётными записями остаётся: своё — первое после отправки.
+        for (const { authorId, after } of said) {
+          const message = (await list(after)).find(
+            (it) => it.authorId === authorId && it.type === 'text' && !own.has(it.id),
+          );
+          if (message) own.add(message.id);
+        }
+        // Броски инициативы пишет VTTG. Отличить их от бросков руками в то же время нельзя.
+        for (const { id, type } of await list(playedFrom)) if (type !== 'text') own.add(id);
+        for (const id of own) await tidy('сообщение чата', () => gm.call('chat.deleteMessage', id));
+      });
+    }
     if (before.scene) await tidy('сцена', () => gm.call('scene.openScene', before.scene.id));
   }
   check('стол убран', !(await gm.call('scene.getAllActors')).some(({ name }) => name.startsWith('[тест]')));

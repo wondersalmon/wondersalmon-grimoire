@@ -3,7 +3,7 @@ import { computed, shallowRef, watch } from 'vue';
 import type { Feature } from '../shared/featureRunner';
 import { watchChoice } from '../shared/look';
 import { prefersReducedMotion } from '../shared/motion';
-import { withCleanups } from '../shared/scope';
+import { listen, withCleanups } from '../shared/scope';
 import type { CombatTurn, PixiGraphics, TokenDecorationContext } from '../shared/vttg';
 import { createDefeatedTracker } from '../defeated';
 import { findNextEntry } from '../turnOrder';
@@ -121,15 +121,12 @@ export const turnRing: Feature = {
       });
       onStop(() => api.canvas.unregisterTokenDecoration(DECORATION));
 
-      const hookIds = [
-        api.hooks.on('combat:turn-started', (turn) => {
-          fresh = turn;
-          refresh();
-        }),
-        api.hooks.on('combat:updated', refresh),
-        api.hooks.on('combat:ended', refresh),
-      ];
-      onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+      listen(api, onStop, 'combat:turn-started', (turn) => {
+        fresh = turn;
+        refresh();
+      });
+      listen(api, onStop, 'combat:updated', refresh);
+      listen(api, onStop, 'combat:ended', refresh);
       // Следующий мог выбыть и посреди чужого хода.
       onStop(watch(nextActorId, drawAll));
       onStop(watch([shape, color, width], drawAll));

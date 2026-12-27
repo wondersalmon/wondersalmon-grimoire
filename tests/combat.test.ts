@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { addSelected } from '../src/add-selected';
 import { removeDefeated } from '../src/remove-defeated';
+import { joinCombat } from '../src/squad/combat';
 import { turnOrigin } from '../src/turn-origin';
 import {
   describePath,
@@ -435,25 +436,91 @@ describe('выделенных в бой', () => {
     return { ...fake, press, select };
   }
 
-  it('добавляет в идущий бой только новых', () => {
-    const { setEncounter, select, press, calls } = setup();
+  const entry = (actorId: string) => ({ ...ogre, actorId });
+
+  it('добавляет в идущий бой только новых и сообщает, когда они там', async () => {
+    const { setEncounter, select, press, calls, notices } = setup();
     setEncounter(encounter(0, { entries: [ogre] }));
     select('ogre', 'hero');
     press();
+    await flushPromises();
     expect(calls).toEqual([['combat.add', ['hero']]]);
+    expect(notices).toEqual([]);
+    setEncounter(encounter(0, { entries: [ogre, entry('hero')] }));
+    await flushPromises();
+    expect(notices).toEqual(['Добавлено в бой: Участников: 1']);
   });
 
-  it('сначала начинает бой, если его нет', () => {
-    const { setEncounter, emit, select, press, calls } = setup();
+  it('сначала начинает бой, если его нет', async () => {
+    const { setEncounter, select, press, calls } = setup();
     select('hero', 'rat');
     press();
     expect(calls).toEqual([['combat.start']]);
-    const fight = encounter(-1, { entries: [] });
-    setEncounter(fight);
-    emit('combat:started', fight);
-    expect(calls[1]).toEqual(['combat.add', ['hero', 'rat']]);
-    emit('combat:started', fight);
+    // `combat:started` приходит не всегда.
+    setEncounter(encounter(-1, { entries: [] }));
+    await flushPromises();
+    expect(calls.slice(1)).toEqual([['combat.add', ['hero', 'rat']]]);
+  });
+
+  it('нажатия до ответа сервера складывает, а бой начинает один раз', async () => {
+    const { setEncounter, select, press, calls } = setup();
+    select('hero');
+    press();
+    select('rat');
+    press();
+    setEncounter(encounter(-1, { entries: [] }));
+    await flushPromises();
+    expect(calls).toEqual([['combat.start'], ['combat.add', ['hero', 'rat']]]);
+
+    // Нажатие, пока сервер добавляет прежних.
+    select('ogre');
+    press();
+    await flushPromises();
     expect(calls).toHaveLength(2);
+    setEncounter(encounter(-1, { entries: [entry('hero'), entry('rat')] }));
+    await flushPromises();
+    expect(calls.at(-1)).toEqual(['combat.add', ['ogre']]);
+  });
+
+  it('вместе с отрядом бой начинает один раз', async () => {
+    const { api, select, press, setEncounter, calls } = setup();
+    select('hero');
+    press();
+    const joining = joinCombat(api, ['copy'], new AbortController().signal);
+    setEncounter(encounter(-1, { entries: [] }));
+    await flushPromises();
+    setEncounter(encounter(-1, { entries: [entry('hero'), entry('copy')] }));
+    expect(await joining).toBe(0);
+    expect(calls.map(([name]) => name)).toEqual(['combat.start', 'combat.add', 'combat.add', 'combat.roll']);
+  });
+
+  it('говорит, если сервер не ответил, и потом пробует снова', async () => {
+    vi.useFakeTimers();
+    const { select, press, setEncounter, calls, notices, hooks } = setup();
+    const before = hooks.size;
+    select('hero');
+    press();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(notices).toEqual(['Бой не начался: Сервер не ответил. Попробуйте ещё раз']);
+    expect(hooks.size).toBe(before);
+    press();
+    expect(calls).toEqual([['combat.start'], ['combat.start']]);
+
+    setEncounter(encounter(-1, { entries: [] }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(notices.at(-1)).toContain('Не все попали в бой: Сервер подтвердил 0 из 1');
+    vi.useRealTimers();
+  });
+
+  it('выключенная посреди ожидания никого не добавляет', async () => {
+    const { select, press, setEncounter, calls, notices, hooks } = setup();
+    select('hero');
+    press();
+    stop();
+    expect(hooks.size).toBe(0);
+    setEncounter(encounter(-1, { entries: [] }));
+    await flushPromises();
+    expect([calls, notices]).toEqual([[['combat.start']], []]);
   });
 
   it('без выделения подсказывает, что делать', () => {
@@ -463,7 +530,7 @@ describe('выделенных в бой', () => {
     expect(notices).toEqual(['Сначала выделите токены']);
   });
 
-  it('показывает причину отказа', () => {
+  it('показывает причину отказа', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { api, select, press, notices } = setup();
     api.combat.start = () => {
@@ -471,6 +538,7 @@ describe('выделенных в бой', () => {
     };
     select('hero');
     press();
+    await flushPromises();
     expect(notices).toEqual(['Не удалось добавить в бой: Недостаточно прав']);
     vi.restoreAllMocks();
   });
@@ -478,19 +546,21 @@ describe('выделенных в бой', () => {
   describe('пункт меню', () => {
     const context = (id: string) => ({ sceneId: 'scene', tokenId: `token-${id}` });
 
-    it('добавляет всех выделенных, если нажали по одному из них', () => {
+    it('добавляет всех выделенных, если нажали по одному из них', async () => {
       const { setEncounter, select, menu, calls } = setup();
       setEncounter(encounter(0, { entries: [ogre] }));
       select('hero', 'rat');
       void menu.get('add-to-combat')!.onSelect(context('rat'));
+      await flushPromises();
       expect(calls).toEqual([['combat.add', ['hero', 'rat']]]);
     });
 
-    it('токен вне выделения добавляет один', () => {
+    it('токен вне выделения добавляет один', async () => {
       const { setEncounter, select, menu, calls } = setup();
       setEncounter(encounter(0, { entries: [ogre] }));
       select('hero');
       void menu.get('add-to-combat')!.onSelect(context('rat'));
+      await flushPromises();
       expect(calls).toEqual([['combat.add', ['rat']]]);
     });
 
@@ -522,10 +592,11 @@ describe('выбывшие', () => {
   }
 
   it('кнопка убирает выбывших существ, но не персонажей игроков', async () => {
-    const { setEncounter, probe, slots, calls, notices } = await setup();
+    const { setEncounter, probe, slots, calls, notices, change } = await setup();
     expect(slots.has('toolbar:buttons')).toBe(false);
     setEncounter(encounter(0));
     await nextTick();
+    change('remove-defeated-from', 'scene');
     const button = mount(slots.get('toolbar:buttons')!).get('button');
     await button.trigger('click');
     expect(notices.at(-1)).toContain('Выбывших существ не видно');
@@ -549,16 +620,58 @@ describe('выбывшие', () => {
     ]);
   });
 
-  it('по настройке убирает только из боя', async () => {
-    const { setEncounter, probe, slots, calls, change } = await setup();
+  it('пока не попросили, токены со сцены не трогает', async () => {
+    const { setEncounter, probe, slots, calls } = await setup();
     setEncounter(encounter(0));
-    change('remove-defeated-from', 'combat');
     probe('ogre', 0);
     await nextTick();
     const button = mount(slots.get('toolbar:buttons')!).get('button');
     expect(button.attributes('aria-label')).toBe('Убрать выбывших из боя: 1');
     await button.trigger('click');
     expect(calls).toEqual([['combat.remove', 'ogre']]);
+  });
+
+  it.each([
+    ['участника', 'combat', 'ogre'],
+    ['токена', 'tokens', 'token-ogre'],
+  ] as const)('отказ у одного %s не мешает остальным', async (_, owner, refused) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { api, setEncounter, probe, slots, calls, notices, change } = await setup();
+    const { remove } = api[owner] as { remove(...args: string[]): void };
+    (api[owner] as { remove(...args: string[]): void }).remove = (...args) => {
+      if (args.includes(refused)) throw new Error('Нет связи');
+      remove(...args);
+    };
+    setEncounter(encounter(0));
+    change('remove-defeated-from', 'scene');
+    probe('ogre', 0);
+    probe('rat', 0);
+    await nextTick();
+    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    expect(calls).toContainEqual(['combat.remove', 'rat']);
+    expect(calls).toContainEqual(['tokens.remove', 'scene', 'token-rat']);
+    expect(calls).not.toContainEqual(['tokens.remove', 'scene', 'token-ogre']);
+    expect(notices.at(-1)).toBe('Не удалось убрать: 1 из 2: Нет связи');
+    vi.restoreAllMocks();
+  });
+
+  it('отказ на одном токене не оставляет другие токены того же существа', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { api, addToken, setEncounter, probe, slots, calls, notices, change } = await setup();
+    addToken({ sceneId: 'scene', tokenId: 'twin' }, { x: 0, y: 0, actorId: 'ogre' });
+    const { remove } = api.tokens;
+    api.tokens.remove = (sceneId, tokenId) => {
+      if (tokenId === 'token-ogre') throw new Error('Нет связи');
+      return remove(sceneId, tokenId);
+    };
+    setEncounter(encounter(0));
+    change('remove-defeated-from', 'scene');
+    probe('ogre', 0);
+    await nextTick();
+    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    expect(calls).toContainEqual(['tokens.remove', 'scene', 'twin']);
+    expect(notices.at(-1)).toBe('Не удалось убрать: 1 из 1: Нет связи');
+    vi.restoreAllMocks();
   });
 
   it('кнопка пропадает, когда бой кончился', async () => {

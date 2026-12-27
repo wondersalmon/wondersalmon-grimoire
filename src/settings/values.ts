@@ -1,5 +1,6 @@
 import { onUnmounted, reactive } from 'vue';
 
+import { runCleanups } from '../shared/cleanup';
 import { reportFailure } from '../shared/report';
 import type { ModuleApi, SettingValue } from '../shared/vttg';
 import type { SettingValues } from '../sections';
@@ -13,7 +14,7 @@ export function useSettingValues(api: ModuleApi) {
     SettingValue | undefined
   >;
   const unsubscribers = keys.map((key) => settings.onChange(key, (value) => (values[key] = value)));
-  onUnmounted(() => unsubscribers.forEach((unsubscribe) => unsubscribe()));
+  onUnmounted(() => runCleanups(unsubscribers));
 
   return {
     values: values as SettingValues,

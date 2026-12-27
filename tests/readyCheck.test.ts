@@ -551,9 +551,14 @@ describe('панель перерыва', () => {
         remaining: null,
         people: [{ ...person, avatar }],
       })!.people[0]!.avatar;
-    expect(read('/assets/a.png')).toBe('/assets/a.png');
-    for (const url of ['https://evil.example/a.png', '//evil.example/a.png', '/\\evil.example/a']) {
-      expect(read(url)).toBeUndefined();
+    for (const path of ['/assets/a.png', 'assets/a.png', 'портреты/Лира 1.png']) {
+      expect(read(path)).toBe(path);
+    }
+    const foreign = ['https://evil.example/a.png', '//evil.example/a.png', '/\\evil.example/a'];
+    // Табуляцию и перевод строки браузер из адреса выбрасывает.
+    const sly = ['/\t/evil.example/a.png', '\t//evil.example/a.png', '\t/evil.example', '/\n/evil.example/a', '/\r/evil.example/a'];
+    for (const url of [...foreign, ...sly, 'data:image/png,a', '']) {
+      expect(read(url), JSON.stringify(url)).toBeUndefined();
     }
   });
 

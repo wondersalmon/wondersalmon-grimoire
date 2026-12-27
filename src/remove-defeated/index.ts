@@ -3,7 +3,7 @@ import { h, shallowRef, watch } from 'vue';
 import type { Feature } from '../shared/featureRunner';
 import { type Choices, watchChoice } from '../shared/look';
 import { reportFailure } from '../shared/report';
-import { withCleanups } from '../shared/scope';
+import { listen, withCleanups } from '../shared/scope';
 import { addToToolbar } from '../shared/toolbar';
 import type { Encounter } from '../shared/vttg';
 import ToolbarButton from '../shared/ToolbarButton.vue';
@@ -15,8 +15,8 @@ const SKULL = [
   'M9.5 11.5h.01M14.5 11.5h.01M12 14v1',
 ];
 
-/** Настройка «что убирать»: убирать ли токены и со сцены. */
-export const REMOVE_FROM: Choices<boolean> = { scene: true, combat: false };
+/** Настройка «что убирать»: убирать ли токены и со сцены. Удалённые токены не вернуть, поэтому не сразу. */
+export const REMOVE_FROM: Choices<boolean> = { combat: false, scene: true };
 
 /**
  * «Уборка выбывших», кнопка мастера: убирает их из боя и, если так выбрано, токены со
@@ -55,24 +55,32 @@ export const removeDefeated: Feature = {
           explain();
           return;
         }
-        try {
-          for (const { actorId } of entries) api.combat.remove(actorId);
-          if (!fromScene.value) return;
-          const defeatedIds = new Set(entries.map(({ actorId }) => actorId));
-          const scene = api.scene.getCurrentScene();
-          for (const { id, actorId } of scene?.tokens ?? []) {
-            if (actorId && defeatedIds.has(actorId)) api.tokens.remove(scene!.id, id);
+        const scene = fromScene.value ? api.scene.getCurrentScene() : null;
+        /** Первая ошибка каждого существа. */
+        const failures = new Map<string, unknown>();
+        // Отказ на одном не должен оставить остальных, в том числе другие токены того же существа.
+        const run = (actorId: string, action: () => void) => {
+          try {
+            action();
+          } catch (error) {
+            if (!failures.has(actorId)) failures.set(actorId, error);
           }
-        } catch (error) {
-          reportFailure(api, 'Не удалось убрать выбывших', error);
+        };
+        for (const { actorId } of entries) {
+          run(actorId, () => api.combat.remove(actorId));
+          if (!scene || failures.has(actorId)) continue;
+          for (const token of scene.tokens.filter((it) => it.actorId === actorId)) {
+            run(actorId, () => api.tokens.remove(scene.id, token.id));
+          }
+        }
+        if (failures.size > 0) {
+          const [error] = failures.values();
+          reportFailure(api, `Не удалось убрать: ${failures.size} из ${entries.length}`, error);
         }
       }
 
-      const hookIds = [
-        api.hooks.on('combat:updated', (state) => void (encounter.value = state)),
-        api.hooks.on('combat:ended', () => void (encounter.value = null)),
-      ];
-      onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+      listen(api, onStop, 'combat:updated', (state) => void (encounter.value = state));
+      listen(api, onStop, 'combat:ended', () => void (encounter.value = null));
 
       const render = () => {
         const count = listDefeated().length;

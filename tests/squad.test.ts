@@ -358,6 +358,21 @@ describe('отряд монстров', () => {
     expect(called('combat.add')).toEqual([[['copy-1', 'copy-2', 'copy-3', 'copy-4']]]);
   });
 
+  it('заранее говорит, скольким хватит места, а потом — сколько встало', async () => {
+    const { api, open, move, press, click, bar, copies, notices } = setup();
+    const scene = api.scene.getCurrentScene()!;
+    api.scene.getCurrentScene = () => ({ ...scene, width: 150, height: 50, tokens: [] });
+    await open();
+    await press('В бой');
+    expect(bar()!.textContent).not.toContain('Поместится');
+    move(10, 10);
+    await nextTick();
+    expect(bar()!.textContent).toContain('Поместится 3 из 5');
+    await click(10, 10);
+    expect(copies()).toHaveLength(3);
+    expect(notices.join()).toContain('Не всем хватило места: Поставлено 3 из 5');
+  });
+
   it('на полной карте не ставит никого и остаётся открытым', async () => {
     const { api, open, click, bar, copies, notices } = setup();
     const scene = api.scene.getCurrentScene()!;

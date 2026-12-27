@@ -30,10 +30,21 @@ interface Edit {
   until: number;
 }
 
+/** Записи этажа, ответа на которые мы не дождались: они ещё могут примениться. */
+interface Overdue {
+  count: number;
+  /** Что записали на этаж после них. `null` — ничего. */
+  latest: Stain[] | null;
+}
+
+class TimeoutError extends Error {
+  override message = 'Сервер не ответил';
+}
+
 function withTimeout(task: Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('Сервер не ответил')), TIMEOUT);
+    timer = setTimeout(() => reject(new TimeoutError()), TIMEOUT);
   });
   return Promise.race([task, timeout]).finally(() => clearTimeout(timer));
 }
@@ -51,7 +62,9 @@ export function createFloorStains(
    * и следующая запись иначе затёрла бы предыдущую.
    */
   const edits = new Map<string, Map<string, Edit>>();
-  let queue = Promise.resolve();
+  const overdue = new Map<string, Overdue>();
+  let queue: Promise<unknown> = Promise.resolve();
+  let isStopped = false;
 
   function readOwnData(sceneId: string, floorId: string): Record<string, unknown> {
     const floor = scene.floors.getFloors(sceneId).find(({ id }) => id === floorId);
@@ -78,11 +91,55 @@ export function createFloorStains(
   const read = (sceneId: string, floorId: string) =>
     readAll(sceneId, floorId).slice(-MAX_STAINS);
 
+  /** Записывает пятна этажа целиком. */
+  async function send(sceneId: string, floorId: string, stains: Stain[]): Promise<void> {
+    const late = overdue.get(`${sceneId}/${floorId}`);
+    const before = late?.latest ?? null;
+    if (late) late.latest = stains;
+    const value = { ...readOwnData(sceneId, floorId), [KEY]: stains };
+    const task = scene.floors.update(sceneId, floorId, { moduleData: { [moduleId]: value } });
+    try {
+      await withTimeout(task);
+    } catch (error) {
+      // Эту запись мы отменяем, значит, нужной остаётся прежняя.
+      if (late) late.latest = before;
+      if (error instanceof TimeoutError) watchLate(sceneId, floorId, stains, task);
+      throw error;
+    }
+  }
+
+  /** Опоздавшая запись затирает то, что записали после неё, поэтому последнее повторяем. */
+  function watchLate(sceneId: string, floorId: string, stains: Stain[], task: Promise<void>): void {
+    const key = `${sceneId}/${floorId}`;
+    const late = overdue.get(key) ?? { count: 0, latest: null };
+    late.count += 1;
+    overdue.set(key, late);
+    const settle = () => {
+      late.count -= 1;
+      if (late.count === 0) overdue.delete(key);
+    };
+    const restore = async () => {
+      const { latest } = late;
+      settle();
+      if (!latest || isStopped) return;
+      const wanted = new Set(latest.map(({ seed }) => seed));
+      // Чужие пятна не трогаем: убираем только то, что вернула опоздавшая запись.
+      const extra = stains.filter(({ seed }) => !wanted.has(seed));
+      await write(sceneId, floorId, [
+        ...latest.map((stain) => [stain.seed, stain] as [string, Stain]),
+        ...extra.map(({ seed }) => [seed, null] as [string, null]),
+      ]);
+    };
+    // Через очередь: записи, которые в ней уже стоят, тоже надо учесть.
+    task.then(() => void enqueue(restore), settle);
+  }
+
+  /** Возвращает, записалось ли. */
   async function write(
     sceneId: string,
     floorId: string,
     changes: ReadonlyArray<[seed: string, stain: Stain | null]>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const key = `${sceneId}/${floorId}`;
     const own = edits.get(key) ?? new Map<string, Edit>();
     edits.set(key, own);
@@ -91,11 +148,9 @@ export function createFloorStains(
     for (const [seed, stain] of changes) own.set(seed, { stain, until });
     onChange(sceneId);
 
-    const value = { ...readOwnData(sceneId, floorId), [KEY]: read(sceneId, floorId) };
     try {
-      await withTimeout(
-        scene.floors.update(sceneId, floorId, { moduleData: { [moduleId]: value } }),
-      );
+      await send(sceneId, floorId, read(sceneId, floorId));
+      return true;
     } catch (error) {
       for (const [seed, edit] of previous) {
         if (edit) own.set(seed, edit);
@@ -103,21 +158,24 @@ export function createFloorStains(
       }
       onChange(sceneId);
       console.error(`[${moduleId}] Не удалось сохранить пятна крови`, error);
+      return false;
     }
   }
 
   /** Записи идут по очереди: каждая правит результат предыдущей. */
-  function enqueue(task: () => Promise<void>): Promise<void> {
-    queue = queue
-      .then(task)
-      .catch((error) => console.error(`[${moduleId}] Сбой пятен крови`, error));
-    return queue;
+  function enqueue<Result>(task: () => Promise<Result>): Promise<Result | undefined> {
+    const result = queue.then(task).catch((error: unknown) => {
+      console.error(`[${moduleId}] Сбой пятен крови`, error);
+      return undefined;
+    });
+    queue = result;
+    return result;
   }
 
   return {
     read,
 
-    add(sceneId: string, floorId: string, added: readonly Stain[]): Promise<void> {
+    add(sceneId: string, floorId: string, added: readonly Stain[]): Promise<unknown> {
       return enqueue(async () => {
         const seeds = new Set(read(sceneId, floorId).map(({ seed }) => seed));
         // Второй мастер на той же сцене записывает тот же удар. Точный повтор удара
@@ -129,14 +187,20 @@ export function createFloorStains(
       });
     },
 
-    /** Убирает пятна со всех этажей сцены. */
-    clear(sceneId: string): Promise<void> {
-      return enqueue(async () => {
+    /** Убирает пятна со всех этажей сцены. Возвращает, со всех ли вышло. */
+    async clear(sceneId: string): Promise<boolean> {
+      const isCleared = await enqueue(async () => {
+        let isDone = true;
         for (const { id } of scene.floors.getFloors(sceneId)) {
           const stains = readAll(sceneId, id);
-          if (stains.length > 0) await write(sceneId, id, stains.map(({ seed }) => [seed, null]));
+          // Пятна опоздавшей записи ещё не видны, но придут.
+          if (stains.length === 0 && !overdue.has(`${sceneId}/${id}`)) continue;
+          if (!(await write(sceneId, id, stains.map(({ seed }) => [seed, null])))) isDone = false;
         }
+        return isDone;
       });
+      return isCleared === true;
     },
+    stop: () => void (isStopped = true),
   };
 }

@@ -68,8 +68,14 @@ export function createPersonalStore(api: ModuleApi): ReminderStore {
     async remove({ id }) {
       gone.add(id);
       reminders.value = reminders.value.filter((it) => it.id !== id);
-      await save((before) => before);
-      return true;
+      try {
+        await save((before) => before);
+      } catch (error) {
+        gone.delete(id);
+        reminders.value = read().filter((it) => !gone.has(it.id));
+        throw error;
+      }
+      return 'removed';
     },
     onForeignChange: (handler) => api.settings.onChange(PERSONAL_KEY, handler),
   };

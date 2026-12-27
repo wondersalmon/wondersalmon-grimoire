@@ -57,6 +57,42 @@ function setup(isGM = true) {
 }
 
 describe('босс-бар', () => {
+  it('берёт здоровье, даже если главный ресурс другой', async () => {
+    const { overlay, probe, select } = setup();
+    await select('boss-show');
+    const health = { key: 'hp', label: 'Хиты', current: 30, max: 40, health: true };
+    await probe.setProps({ resources: [health] });
+    await nextTick();
+    expect(overlay.text()).toContain('30');
+    expect(overlay.text()).not.toContain('200');
+  });
+
+  it('уборка старого украшения не снимает отметку нового', async () => {
+    const { overlay, select, decorations } = setup();
+    await select('boss-show');
+    const { create, update } = decorations.get('boss-mark')!;
+    const context = { ...token } as Parameters<typeof create>[0];
+    const removeOld = create(context) as () => void;
+    const removeNew = create({ ...context }) as () => void;
+    // VTTG может обновить и старое украшение.
+    update!(context);
+    removeOld();
+    await nextTick();
+    expect(overlay.text()).toContain('200');
+    removeNew();
+    await nextTick();
+    expect(overlay.text()).not.toContain('200');
+  });
+
+  it('о неудаче сообщает', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { api, select, notices } = setup();
+    api.moduleData.set = () => Promise.reject(new Error('Нет связи'));
+    await select('boss-show');
+    expect(notices).toEqual(['Не удалось показать босс-бар: Нет связи']);
+    vi.restoreAllMocks();
+  });
+
   it('появляется и исчезает по пункту меню', async () => {
     const { overlay, menu, select } = setup();
     expect(overlay.find('.qol-boss').exists()).toBe(false);

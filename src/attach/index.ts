@@ -1,6 +1,6 @@
 import type { Feature } from '../shared/featureRunner';
-import { reportFailure } from '../shared/report';
-import { withCleanups } from '../shared/scope';
+import { attempt, reportFailure } from '../shared/report';
+import { listen, withCleanups } from '../shared/scope';
 import type { Point, SceneToken, TokenMenuContext, TokenTarget } from '../shared/vttg';
 import { trackSelection } from '../shared/selection';
 import { forgetLanding, getLanding, isTeleported, markTeleport } from '../teleports';
@@ -75,8 +75,7 @@ export const attach: Feature = {
         const link = getLink(sceneId, rider.id);
         if (link?.carrierId === carrier.id && link.dx === dx && link.dy === dy) return;
         const next: Link = { carrierId: carrier.id, dx, dy };
-        const isSaved = await api.moduleData.set(toTarget(sceneId, rider.id), DATA_KEY, next);
-        if (!isSaved) api.notifications.error('Не удалось прикрепить токен');
+        await api.moduleData.set(toTarget(sceneId, rider.id), DATA_KEY, next);
       }
 
       /** Место прикреплённого токена, не дальше края карты. */
@@ -154,11 +153,8 @@ export const attach: Feature = {
           settle(sceneId, tokenId);
           pull(sceneId, tokenId);
         });
-      const hookIds = [
-        api.hooks.on('token:moved', pullLater),
-        api.hooks.on('token:floor-changed', pullLater),
-      ];
-      onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+      listen(api, onStop, 'token:moved', pullLater);
+      listen(api, onStop, 'token:floor-changed', pullLater);
 
       api.contextMenu.register({
         id: 'attach',
@@ -172,10 +168,14 @@ export const attach: Feature = {
           const { sceneId, tokenId } = context;
           const carrier = getTokens(sceneId).find(({ id }) => id === tokenId);
           if (!carrier) return;
-          try {
-            for (const rider of listRiders(context)) await saveLink(sceneId, rider, carrier);
-          } catch (error) {
-            reportFailure(api, 'Не удалось прикрепить токены', error);
+          const riders = listRiders(context);
+          const results = await Promise.allSettled(
+            riders.map((rider) => saveLink(sceneId, rider, carrier)),
+          );
+          const failures = results.filter((it) => it.status === 'rejected');
+          if (failures.length > 0) {
+            const title = `Не удалось прикрепить: ${failures.length} из ${riders.length}`;
+            reportFailure(api, title, failures[0]!.reason);
           }
         },
       });
@@ -190,8 +190,9 @@ export const attach: Feature = {
         gmOnly: true,
         isVisible: ({ sceneId, tokenId }) => getLink(sceneId, tokenId) !== null,
         async onSelect({ sceneId, tokenId }) {
-          const isDone = await api.moduleData.delete(toTarget(sceneId, tokenId), DATA_KEY);
-          if (!isDone) api.notifications.error('Не удалось открепить токен');
+          await attempt(api, 'Не удалось открепить токен', () =>
+            api.moduleData.delete(toTarget(sceneId, tokenId), DATA_KEY),
+          );
         },
       });
       onStop(() => api.contextMenu.unregister('detach'));

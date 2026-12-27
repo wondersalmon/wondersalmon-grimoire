@@ -215,6 +215,21 @@ describe('напоминание', () => {
       vi.restoreAllMocks();
     });
 
+    it('не удалилось: остаётся в списке', async () => {
+      const { api, open, notices } = await plan('Щит спадает', 3);
+      const { set } = api.settings;
+      api.settings.set = () => Promise.reject(new Error('Нет связи'));
+      const view = open();
+      await view.get('li button').trigger('click');
+      await flushPromises();
+      expect(notices.at(-1)).toContain('Не удалось убрать напоминание');
+      expect(view.findAll('li')).toHaveLength(1);
+      api.settings.set = set;
+      await view.get('li button').trigger('click');
+      await flushPromises();
+      expect([view.findAll('li').length, api.settings.get('my-reminders')]).toEqual([0, '']);
+    });
+
     it('испорченную настройку считает пустой', async () => {
       const { api, menu } = await setup({ isGM: false, state: own() });
       stop();
@@ -350,6 +365,27 @@ describe('напоминание', () => {
     setEncounter(encounter(1, 2));
     setEncounter(encounter(0, 2));
     expect(notices.filter((it) => it === NOTICE)).toHaveLength(1);
+    // О том, что стереть не выходит, говорит один раз, а пробует и дальше.
+    expect(notices.filter((it) => it.includes('Не удалось убрать'))).toHaveLength(1);
+    api.storage.delete = remove;
+    setEncounter(encounter(1, 3));
+    await flushPromises();
+    expect(stored.size).toBe(0);
+  });
+
+  it('не удалилось: остаётся в списке, и убрать можно снова', async () => {
+    const { api, open, stored, notices } = await setup({ stored: [saved()] });
+    const remove = api.storage.delete;
+    api.storage.delete = () => Promise.reject(new Error('Нет связи'));
+    const view = open();
+    await view.get('li button').trigger('click');
+    await flushPromises();
+    expect(notices).toEqual(['Не удалось убрать напоминание: Нет связи']);
+    expect(view.findAll('li')).toHaveLength(1);
+    api.storage.delete = remove;
+    await view.get('li button').trigger('click');
+    await flushPromises();
+    expect([view.findAll('li').length, stored.size]).toEqual([0, 0]);
   });
 
   it('пустое и негодное не сохраняет', async () => {
@@ -406,6 +442,18 @@ describe('напоминание', () => {
       const { setEncounter, messages, notices } = await setup({ stored: [mine] });
       setEncounter(encounter(0, 2));
       expect([messages.length, notices.length]).toEqual([0, 1]);
+      await vi.advanceTimersByTimeAsync(AUTHOR_DELAY * 2);
+      expect(messages).toHaveLength(1);
+    });
+
+    it('второй мастер пишет и тогда, когда запись не стёрлась', async () => {
+      const mine = saved({ audience: 'all', authorId: 'other' });
+      const { api, setEncounter, messages } = await setup({ stored: [mine] });
+      api.storage.delete = () => Promise.reject(new Error('Нет связи'));
+      setEncounter(encounter(0, 2));
+      await vi.advanceTimersByTimeAsync(AUTHOR_DELAY * 2);
+      setEncounter(encounter(1, 2));
+      setEncounter(encounter(0, 2));
       await vi.advanceTimersByTimeAsync(AUTHOR_DELAY * 2);
       expect(messages).toHaveLength(1);
     });

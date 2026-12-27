@@ -316,10 +316,10 @@
       "key": "remove-defeated-from",
       "label": "Уборка выбывших: что убирать",
       "type": "select",
-      "default": "scene",
+      "default": "combat",
       "options": [
-        { "value": "scene", "label": "Из боя и со сцены" },
-        { "value": "combat", "label": "Только из боя" }
+        { "value": "combat", "label": "Только из боя" },
+        { "value": "scene", "label": "Из боя и со сцены" }
       ],
       "scope": "world",
       "playerReadable": true

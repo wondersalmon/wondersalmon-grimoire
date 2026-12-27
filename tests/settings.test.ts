@@ -128,7 +128,45 @@ describe('окно «Гримуар мастера»', () => {
     expect(size.element.value).toBe('normal');
   });
 
-  it('«Как было» не предлагает стереть свой список языков', async () => {
+  it('сброс не останавливается на отказе и называет, что осталось', async () => {
+    const { api, press, settings } = await open({
+      'title-font': 'plain',
+      'title-size': 'large',
+      'title-color': 'gold',
+    });
+    const changed = declared.filter(({ key }) => /^title-(font|size|color)$/.test(key));
+    const isDefault = () => changed.map(({ key, default: value }) => settings[key] === value);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { set } = api.settings;
+    api.settings.set = async (key, value) => {
+      if (key === 'title-size') throw new Error('Нет связи');
+      await set(key, value);
+    };
+    await press('Настроить: Титр');
+    await form.get('.qol-feature__reset').trigger('click');
+    await flushPromises();
+    expect(isDefault()).toEqual(changed.map(({ key }) => key !== 'title-size'));
+    expect(form.get('[role="alert"]').text()).toBe('Не сброшено: Размер');
+
+    api.settings.set = set;
+    await form.get('.qol-feature__reset').trigger('click');
+    await flushPromises();
+    expect(isDefault()).toEqual([true, true, true]);
+    expect(form.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it('примеры команд в подсказках копируются без невидимых знаков', async () => {
+    await open();
+    for (const [index] of sections.entries()) {
+      await form.findAll('[role="tab"]')[index]!.trigger('click');
+      for (const button of form.findAll('button[aria-expanded="false"]')) await button.trigger('click');
+      const hints = form.findAll('.qol-feature__hint').map((it) => it.element.textContent ?? '');
+      expect(hints.length).toBeGreaterThan(0);
+      expect(hints.join()).not.toMatch(/[\u200B-\u200F\u2060\uFEFF]/);
+    }
+  });
+
+  it('«По умолчанию» не предлагает стереть свой список языков', async () => {
     await open({ languages: 'Драконий' });
     await form.get('button[aria-label="Настроить: Языки"]').trigger('click');
     expect(form.find('.qol-feature__fields input').exists()).toBe(true);

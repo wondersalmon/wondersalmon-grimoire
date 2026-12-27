@@ -432,7 +432,9 @@ export interface ModuleApi {
   };
   moduleData: {
     get(target: DataTarget, key: string): unknown;
+    /** `false` — значение уже такое. Отказ (нет прав, связи или места) бросает ошибку. */
     set(target: DataTarget, key: string, value: unknown): Promise<boolean>;
+    /** `false` — ключа не было. Отказ бросает ошибку. */
     delete(target: DataTarget, key: string): Promise<boolean>;
   };
   /** Разрешение `context-menu`. */

@@ -1,5 +1,5 @@
 import type { Feature } from '../shared/featureRunner';
-import { withCleanups } from '../shared/scope';
+import { listen, withCleanups } from '../shared/scope';
 import type {
   CanvasLayerContext,
   GridSettings,
@@ -270,26 +270,23 @@ export const turnOrigin: Feature = {
       });
       onStop(() => api.canvas.unregisterLayer(LABEL_ID));
 
-      const hookIds = [
-        api.hooks.on('combat:turn-started', ({ actorId }) => {
-          remember(actorId);
-          redraw();
-        }),
-        api.hooks.on('combat:ended', forget),
-        api.hooks.on('token:moved', (sceneId, tokenId, position, previous) => {
-          // Вошли в мир посреди хода: его начала мы не видели, считаем с этого места.
-          const turn = origin ? null : api.combat.getCurrentTurn();
-          if (turn) remember(turn.actorId);
-          if (turn && origin?.tokenId === tokenId) Object.assign(origin, { x: previous.x, y: previous.y });
-          addStop(sceneId, tokenId, position);
-          redraw();
-        }),
-        api.hooks.on('token:floor-changed', (sceneId, tokenId, floorId) => {
-          changeFloor(sceneId, tokenId, floorId);
-          redraw();
-        }),
-        api.hooks.on('token:deleted', redraw),
-      ];
-      onStop(() => hookIds.forEach((hookId) => api.hooks.off(hookId)));
+      listen(api, onStop, 'combat:turn-started', ({ actorId }) => {
+        remember(actorId);
+        redraw();
+      });
+      listen(api, onStop, 'combat:ended', forget);
+      listen(api, onStop, 'token:moved', (sceneId, tokenId, position, previous) => {
+        // Вошли в мир посреди хода: его начала мы не видели, считаем с этого места.
+        const turn = origin ? null : api.combat.getCurrentTurn();
+        if (turn) remember(turn.actorId);
+        if (turn && origin?.tokenId === tokenId) Object.assign(origin, { x: previous.x, y: previous.y });
+        addStop(sceneId, tokenId, position);
+        redraw();
+      });
+      listen(api, onStop, 'token:floor-changed', (sceneId, tokenId, floorId) => {
+        changeFloor(sceneId, tokenId, floorId);
+        redraw();
+      });
+      listen(api, onStop, 'token:deleted', redraw);
     }),
 };

@@ -1,5 +1,6 @@
 import { shallowRef } from 'vue';
 
+import { withCleanups } from '../shared/scope';
 import type { ModuleApi } from '../shared/vttg';
 import { createGamePause } from './gamePause';
 import { findPortrait, isWorldFile } from './portrait';
@@ -133,20 +134,22 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     RESTORE_TIMEOUT,
   );
 
-  const unsubscribers = [
-    () => clearTimeout(lostTimer),
-    api.socket.on('break:state', accept),
-    api.socket.on('break:hello', greet),
-    api.socket.on('break:answer', takeAnswer),
-    api.socket.on('break:end', (payload) => {
-      const ending = readEnding(payload);
-      if (ending && ending.id === current.value?.id) end(ending.id, ending.isPaused);
-    }),
-    pause.stop,
-    () => worldPause?.stop(),
-  ];
-  // Вошли или перезагрузили страницу посреди перерыва.
-  api.socket.emit('break:hello', hello);
+  const stop = withCleanups((onStop) => {
+    onStop(() => worldPause?.stop());
+    onStop(pause.stop);
+    onStop(() => clearTimeout(lostTimer));
+    onStop(api.socket.on('break:state', accept));
+    onStop(api.socket.on('break:hello', greet));
+    onStop(api.socket.on('break:answer', takeAnswer));
+    onStop(
+      api.socket.on('break:end', (payload) => {
+        const ending = readEnding(payload);
+        if (ending && ending.id === current.value?.id) end(ending.id, ending.isPaused);
+      }),
+    );
+    // Вошли или перезагрузили страницу посреди перерыва.
+    api.socket.emit('break:hello', hello);
+  });
 
   return {
     current,
@@ -177,7 +180,7 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
       api.socket.emit('break:end', ending);
       end(ending.id, ending.isPaused);
     },
-    stop: () => unsubscribers.forEach((unsubscribe) => unsubscribe()),
+    stop,
   };
 }
 

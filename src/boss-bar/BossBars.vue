@@ -335,12 +335,6 @@ function finishRenaming({ target, name }: Boss): void {
   border-color: transparent;
 }
 
-/* Кнопки тень не наследуют, а приглушённый цвет на карте теряется. */
-.qol-boss--bare .qol-button {
-  color: var(--ui-text-highlighted, #fff);
-  text-shadow: inherit;
-}
-
 .qol-boss--metal {
   background: linear-gradient(#6d7178, #3b3e44 45%, #54585f);
   border: 2px solid #8d929b;
@@ -352,8 +346,8 @@ function finishRenaming({ target, name }: Boss): void {
   border: 2px solid #2b1a0e;
 }
 
-/* Цвета темы на своей подложке могут потеряться, поэтому текст всегда белый. */
-:is(.qol-boss--metal, .qol-boss--wood) :is(.qol-boss__name, .qol-boss__note, .qol-boss__state, .qol-boss__hint, .qol-button) {
+/* Цвета темы на своей подложке или прямо на карте могут потеряться, поэтому текст всегда белый. */
+:is(.qol-boss--bare, .qol-boss--metal, .qol-boss--wood) :is(.qol-boss__name, .qol-boss__note, .qol-boss__state, .qol-boss__hint, .qol-button) {
   color: #fff;
   text-shadow:
     0 1px 3px #000,
