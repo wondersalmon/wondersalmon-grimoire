@@ -56,8 +56,8 @@ defineProps<{
 
 .qol-tool__count {
   position: absolute;
-  top: 1px;
-  right: 1px;
+  top: -3px;
+  right: -4px;
   min-width: 16px;
   padding: 0 4px;
   font-size: 11px;
@@ -67,6 +67,7 @@ defineProps<{
   text-align: center;
   background-color: #dc2626;
   border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--ui-bg, #18181b);
 }
 
 .qol-tool:focus-visible {

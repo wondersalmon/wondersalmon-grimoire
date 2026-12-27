@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
 import {
   type Audience,
   type Draft,
@@ -65,53 +66,67 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <div class="reminder-window">
-    <ul v-if="sorted.length > 0" class="reminder-window__list">
+  <div class="qol-reminder">
+    <ul v-if="sorted.length > 0" class="qol-reminder__list">
       <li v-for="reminder in sorted" :key="reminder.id">
-        <span class="reminder-window__text">{{ reminder.text }}</span>
-        <span class="reminder-window__round">{{ describe(reminder) }}</span>
+        <span class="qol-reminder__text">{{ reminder.text }}</span>
+        <span class="qol-reminder__round">{{ describe(reminder) }}</span>
         <button
           type="button"
+          class="qol-button"
           :aria-label="`Убрать напоминание: ${reminder.text}`"
           title="Убрать"
           @click="onRemove(reminder)"
         >
-          ✕
+          <AppIcon name="close" />
         </button>
       </li>
     </ul>
 
-    <form class="reminder-window__form" @submit.prevent="save">
+    <form class="qol-reminder__form" @submit.prevent="save">
       <label>
         О чём напомнить
-        <input v-model="text" type="text" :maxlength="isPersonal ? MAX_PERSONAL_TEXT : MAX_TEXT" autofocus />
+        <input
+          v-model="text"
+          class="qol-input"
+          type="text"
+          :maxlength="isPersonal ? MAX_PERSONAL_TEXT : MAX_TEXT"
+          autofocus
+        />
       </label>
       <label>
         Через сколько раундов
-        <input v-model.number="rounds" type="number" min="0" :max="MAX_ROUNDS" step="1" />
+        <input
+          v-model.number="rounds"
+          class="qol-input"
+          type="number"
+          min="0"
+          :max="MAX_ROUNDS"
+          step="1"
+        />
       </label>
-      <p class="reminder-window__hint">{{ hint }}</p>
+      <p class="qol-reminder__hint">{{ hint }}</p>
       <label v-if="!isPersonal">
         Написать в чат
-        <select v-model="audience">
+        <select v-model="audience" class="qol-input">
           <option value="none">Не писать, только уведомление</option>
           <option value="gm">Только мастерам</option>
           <option value="all">Всем</option>
         </select>
       </label>
-      <button type="submit" :disabled="!canSave">Напомнить</button>
+      <button type="submit" class="qol-button qol-button--main" :disabled="!canSave">Напомнить</button>
     </form>
   </div>
 </template>
 
 <style>
-.reminder-window,
-.reminder-window__form {
+.qol-reminder,
+.qol-reminder__form {
   display: grid;
   gap: 12px;
 }
 
-.reminder-window__list {
+.qol-reminder__list {
   display: grid;
   gap: 6px;
   padding: 0 0 12px;
@@ -120,57 +135,37 @@ async function save(): Promise<void> {
   border-bottom: 1px solid var(--ui-border, #3f3f46);
 }
 
-.reminder-window__list li {
+.qol-reminder__list li {
   display: flex;
   gap: 8px;
   align-items: center;
 }
 
-.reminder-window__text {
+.qol-reminder__text {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.reminder-window__round,
-.reminder-window__hint {
+.qol-reminder__round,
+.qol-reminder__hint {
   margin: 0;
   font-size: 13px;
   color: var(--ui-text-muted, #a1a1aa);
 }
 
-.reminder-window__round {
+.qol-reminder__round {
   white-space: nowrap;
 }
 
-.reminder-window label {
+.qol-reminder label {
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 
-.reminder-window input,
-.reminder-window select,
-.reminder-window button {
-  padding: 6px 10px;
-  font: inherit;
-  color: var(--ui-text, #e5e7eb);
-  background-color: var(--ui-bg-elevated, #27272a);
-  border: 1px solid var(--ui-border-accented, #52525b);
-  border-radius: 6px;
-}
-
-.reminder-window button {
-  justify-self: start;
-  cursor: pointer;
-}
-
-.reminder-window button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.reminder-window :is(input, select, button):focus-visible {
-  outline: 2px solid var(--ui-primary, #3b82f6);
-  outline-offset: 1px;
+.qol-reminder .qol-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
 }
 </style>

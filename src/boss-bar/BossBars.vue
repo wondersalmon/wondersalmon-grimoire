@@ -3,7 +3,8 @@ import { computed, type ComputedRef, nextTick, ref, type ShallowRef, useTemplate
 
 import type { TokenTarget } from '../shared/vttg';
 import { fillWidth } from '../shared/fraction';
-import GearIcon from '../settings/GearIcon.vue';
+import AppIcon from '../shared/AppIcon.vue';
+import { describeHealth } from './health';
 import { type Boss, NAME_LIMIT } from './bosses';
 import type { BossFrame } from './look';
 
@@ -91,7 +92,7 @@ function finishRenaming({ target, name }: Boss): void {
           @click="startRenaming(boss)"
         >
           <span class="qol-boss__text">{{ boss.name || boss.reading?.entityName || 'Босс' }}</span>
-          ✎
+          <AppIcon name="pencil" />
         </button>
         <span v-if="!boss.name" class="qol-muted qol-boss__note">игроки видят «Босс»</span>
         <button
@@ -101,7 +102,7 @@ function finishRenaming({ target, name }: Boss): void {
           aria-label="Настроить вид босс-бара"
           @click="configure"
         >
-          <GearIcon />
+          <AppIcon name="gear" />
         </button>
         <button
           class="qol-button"
@@ -110,7 +111,7 @@ function finishRenaming({ target, name }: Boss): void {
           aria-label="Убрать босс-бар"
           @click="run(remove(boss.target))"
         >
-          ×
+          <AppIcon name="crownOff" />
         </button>
       </template>
       <span v-else class="qol-boss__name qol-boss__text">{{ boss.name || 'Босс' }}</span>
@@ -126,7 +127,15 @@ function finishRenaming({ target, name }: Boss): void {
     >
       {{ boss.reading.stateLabel }}
     </p>
-    <div v-else-if="boss.reading?.resource" class="qol-track qol-boss__track">
+    <div
+      v-else-if="boss.reading?.resource"
+      class="qol-track qol-boss__track"
+      role="meter"
+      aria-label="Здоровье"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      v-bind="describeHealth(boss.reading)"
+    >
       <!-- След удара: догоняет полосу с задержкой. -->
       <div
         class="qol-boss__trail"
@@ -152,7 +161,7 @@ function finishRenaming({ target, name }: Boss): void {
   <p v-if="error" class="qol-panel qol-boss__error" role="alert">
     {{ error }}
     <button class="qol-button" type="button" aria-label="Закрыть сообщение" @click="error = null">
-      ×
+      <AppIcon name="close" />
     </button>
   </p>
 </template>
@@ -186,15 +195,6 @@ function finishRenaming({ target, name }: Boss): void {
   white-space: nowrap;
 }
 
-.qol-boss__gear svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-
 .qol-boss__text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -214,6 +214,13 @@ function finishRenaming({ target, name }: Boss): void {
   .qol-boss__note {
     order: 1;
     width: 100%;
+  }
+}
+
+/* Пальцу кнопки нужны крупнее, и места под них больше. */
+@media (width < 760px) and (pointer: coarse) {
+  .qol-button.qol-boss__name {
+    max-width: calc(100% - 76px);
   }
 }
 
@@ -254,14 +261,27 @@ function finishRenaming({ target, name }: Boss): void {
 }
 
 .qol-boss__numbers {
+  /* Мягкая тень под числами: без неё белое на жёлтой или зелёной полосе не видно. */
+  --shade: rgb(0 0 0 / 62%);
+
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 50%;
   z-index: 1;
+  padding: 0 3em;
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
   color: #fff;
+  white-space: nowrap;
   text-shadow: 0 1px 2px #000;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--shade) 2.6em calc(100% - 2.6em),
+    transparent
+  );
+  transform: translateX(-50%);
 }
 
 .qol-boss__state,

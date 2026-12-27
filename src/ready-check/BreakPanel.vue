@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
 import type { BreakRoom } from './breakRoom';
 import { toImageUrl } from './portrait';
 import type { Person, Status } from './protocol';
@@ -17,6 +18,8 @@ const ANSWERS = [
   { status: 'away', label: 'Отошёл' },
   { status: 'back', label: 'Вернулся' },
 ] as const;
+/** Отметка не только цветом: его различают не все. */
+const MARKS = { waiting: 'dots', back: 'check', away: 'clock' } as const;
 const COUNTDOWNS = [5, 10, 15];
 
 const now = ref(Date.now());
@@ -56,6 +59,18 @@ const countdown = computed(() => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 });
 
+/** Какой отсчёт запустили отсюда. Если его сменил другой мастер, отметки нет. */
+const started = ref<{ minutes: number; endsAt: number } | null>(null);
+const chosenMinutes = computed(() =>
+  started.value && started.value.endsAt === state.value?.endsAt ? started.value.minutes : null,
+);
+
+function startCountdown(minutes: number): void {
+  props.room.setCountdown(minutes);
+  const endsAt = state.value?.endsAt;
+  started.value = typeof endsAt === 'number' ? { minutes, endsAt } : null;
+}
+
 const initialOf = (name: string): string => [...name.trim()][0]?.toUpperCase() ?? '?';
 
 function toggle(person: Person): void {
@@ -86,7 +101,7 @@ function toggle(person: Person): void {
           aria-label="Закончить перерыв"
           @click="room.close"
         >
-          ×
+          <AppIcon name="close" />
         </button>
       </header>
 
@@ -101,15 +116,18 @@ function toggle(person: Person): void {
             :title="room.isGM ? 'Сменить отметку за игрока' : undefined"
             @click="room.isGM && toggle(person)"
           >
-            <img
-              v-if="portrait"
-              class="qol-break__portrait"
-              :src="portrait"
-              alt=""
-              @error="broken.add(portrait)"
-            />
-            <span v-else class="qol-break__portrait" aria-hidden="true">
-              {{ initialOf(person.name) }}
+            <span class="qol-break__face">
+              <img
+                v-if="portrait"
+                class="qol-break__portrait"
+                :src="portrait"
+                alt=""
+                @error="broken.add(portrait)"
+              />
+              <span v-else class="qol-break__portrait" aria-hidden="true">
+                {{ initialOf(person.name) }}
+              </span>
+              <span class="qol-break__mark"><AppIcon :name="MARKS[person.status]" /></span>
             </span>
             <span class="qol-break__name">{{ person.name }}</span>
             <span class="qol-break__status">{{ LABELS[person.status] }}</span>
@@ -124,8 +142,9 @@ function toggle(person: Person): void {
             v-for="minutes in COUNTDOWNS"
             :key="minutes"
             type="button"
-            class="qol-button"
-            @click="room.setCountdown(minutes)"
+            class="qol-button qol-break__minutes"
+            :aria-pressed="chosenMinutes === minutes"
+            @click="startCountdown(minutes)"
           >
             {{ minutes }}
           </button>
@@ -208,7 +227,7 @@ function toggle(person: Person): void {
 
 .qol-break__countdown {
   font-size: 17px;
-  color: var(--qol-accent);
+  color: var(--qol-accent-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -268,13 +287,42 @@ button.qol-break__person:hover {
   --qol-break-color: var(--ui-warning, #eab308);
 }
 
+.qol-break__face {
+  position: relative;
+  margin-bottom: 6px;
+}
+
+.qol-break__mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  color: #18181b;
+  background-color: var(--qol-break-color);
+  border: 2px solid var(--ui-bg-elevated, #27272a);
+  border-radius: 50%;
+}
+
+.qol-break__person--waiting .qol-break__mark {
+  color: var(--ui-text-highlighted, #fff);
+}
+
+.qol-break__mark svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
 .qol-break__portrait {
   box-sizing: border-box;
   display: grid;
   place-items: center;
   width: 56px;
   height: 56px;
-  margin-bottom: 6px;
   font-size: 24px;
   font-weight: 600;
   object-fit: cover;
@@ -302,7 +350,19 @@ button.qol-break__person:hover {
 
 .qol-break__person--back .qol-break__status,
 .qol-break__person--away .qol-break__status {
-  color: var(--qol-break-color);
+  color: var(--ui-text, #e5e7eb);
+}
+
+.qol-button.qol-break__minutes {
+  min-width: 32px;
+  color: var(--ui-text, #e5e7eb);
+  border: 1px solid var(--ui-border-accented, #52525b);
+}
+
+.qol-button.qol-break__minutes[aria-pressed='true']:not(:disabled) {
+  color: var(--qol-on-accent);
+  background-color: var(--qol-accent);
+  border-color: var(--qol-accent);
 }
 
 .qol-button.qol-break__answer {
@@ -320,5 +380,81 @@ button.qol-break__person:hover {
 .qol-button.qol-break__answer[aria-pressed='true']:not(:disabled) {
   color: var(--qol-on-accent);
   background-color: var(--qol-accent);
+}
+
+/* Вместе с голосованием на низком экране: встаёт справа от него. */
+@media (540px <= width < 1200px) and (height < 900px) {
+  body:has(.qol-poll) .qol-break {
+    top: var(--qol-header-height);
+    right: 62px;
+    bottom: auto;
+    left: auto;
+    width: calc(50vw - 68px);
+    max-height: calc(100vh - var(--qol-header-height) - 10px);
+    transform: none;
+  }
+}
+
+/* На телефоне — под ним, в нижней половине экрана. */
+@media (width < 540px), (width < 760px) and (height >= 900px) {
+  body:has(.qol-poll) .qol-break {
+    top: calc((100vh + var(--qol-header-height)) / 2);
+    bottom: auto;
+    width: calc(100vw - 32px);
+    max-height: calc((100vh - var(--qol-header-height) - 20px) / 2);
+    transform: translateX(-50%);
+  }
+}
+
+/* В обоих случаях лица мельче, а прокручиваются только они. */
+@media (width < 760px), (width < 1200px) and (height < 900px) {
+  body:has(.qol-poll) .qol-break {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  body:has(.qol-poll) .qol-break :is(.qol-break__head, .qol-break__actions) {
+    flex: none;
+  }
+
+  body:has(.qol-poll) .qol-break__people {
+    gap: 6px;
+    justify-content: start;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  body:has(.qol-poll) .qol-break__people li {
+    width: calc(50% - 3px);
+  }
+
+  body:has(.qol-poll) .qol-break__person {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 10px;
+    align-items: center;
+    justify-items: start;
+    width: 100%;
+    padding: 6px 8px;
+    text-align: left;
+  }
+
+  body:has(.qol-poll) .qol-break__person:focus-visible {
+    outline-offset: -2px;
+  }
+
+  body:has(.qol-poll) .qol-break__face {
+    grid-row: 1 / 3;
+    margin: 0;
+  }
+
+  body:has(.qol-poll) .qol-break__portrait {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+    border-width: 2px;
+  }
 }
 </style>

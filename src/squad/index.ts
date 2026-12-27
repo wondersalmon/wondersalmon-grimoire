@@ -5,10 +5,10 @@ import { addToOverlay } from '../overlay';
 import type { Feature } from '../shared/featureRunner';
 import { reportFailure } from '../shared/report';
 import { withCleanups } from '../shared/scope';
-import type { CanvasGrid, PixiGraphics, Point } from '../shared/vttg';
+import type { CanvasGrid, PixiGraphics, Point, ToolContext } from '../shared/vttg';
 import { trackTokenSizes } from '../tokenSizes';
 import { type Creature, findCreature, listCreatureNames } from '../worldStore';
-import { createScatter, planSquad, toCenter } from './aim';
+import { createScatter, movePoint, planSquad, toCenter } from './aim';
 import { createChoice, type SquadChoice } from './choice';
 import { joinCombat } from './combat';
 import { findNextNumber, toBaseName } from './names';
@@ -18,6 +18,14 @@ const MENU_ITEM = 'squad';
 const TOOL = 'squad';
 const LAYER = 'squad-ghosts';
 const ACCENT = 0xff8a70;
+
+/** Стрелки двигают прицел на клетку. */
+const STEPS: Readonly<Record<string, Point>> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
 
 /** Сколько помнить место отряда, пока его токены не появятся в сцене. */
 const RECENT_TIME = 10_000;
@@ -240,42 +248,67 @@ export const squad: Feature = {
         }
         cancel = finish;
 
+        function settle(target: Aim): void {
+          const boxes = plan(target);
+          if (boxes.length === 0) {
+            api.notifications.warning('Здесь нет места', 'Выберите свободное место на карте');
+            return;
+          }
+          const { count, isHidden, isFighting } = choice;
+          finish();
+          const { floorId } = target;
+          const spot = { sceneId, floorId, boxes, names: [], until: Date.now() + RECENT_TIME };
+          recent.push(spot);
+          placing = placing
+            .then(async () => {
+              if (stopping.signal.aborted) return;
+              const placed = await place(creature, spot, { count, isHidden });
+              if (!isFighting) return;
+              joining = joining
+                .then(() => join(placed))
+                .catch((error: unknown) => reportFailure(api, 'Отряд на карте, но в бой не попал', error));
+            })
+            .catch((error: unknown) => reportFailure(api, 'Не удалось поставить отряд', error));
+        }
+
+        const aimAt = (point: Point, { grid, getViewedFloorId }: ToolContext): Aim => ({
+          point,
+          grid,
+          floorId: getViewedFloorId(),
+        });
+
         // Кнопка инструмента нужна, только пока отряд ставят.
         api.canvas.registerTool({
           id: TOOL,
           label: 'Поставить отряд',
-          icon: 'tabler:users-group',
-          hint: 'Щелчок по карте ставит отряд, Escape отменяет',
+          icon: 'tabler:circles',
+          hint: 'Щелчок или Enter ставит отряд, стрелки двигают прицел, Escape отменяет',
           gmOnly: true,
           cursor: 'crosshair',
-          onPointerMove({ worldX, worldY }, { grid, getViewedFloorId }) {
-            aim = { point: { x: worldX, y: worldY }, grid, floorId: getViewedFloorId() };
+          onPointerMove({ worldX, worldY }, context) {
+            aim = aimAt({ x: worldX, y: worldY }, context);
             draw();
           },
-          onPointerDown({ worldX, worldY, button }, { grid, getViewedFloorId }) {
-            if (button !== 0) return;
-            const floorId = getViewedFloorId();
-            const boxes = plan({ point: { x: worldX, y: worldY }, grid, floorId });
-            if (boxes.length === 0) {
-              api.notifications.warning('Здесь нет места', 'Щёлкните по свободному месту на карте');
-              return;
+          onPointerDown({ worldX, worldY, button }, context) {
+            if (button === 0) settle(aimAt({ x: worldX, y: worldY }, context));
+          },
+          onKeyDown({ key, ctrlKey, altKey, metaKey }, context) {
+            if (ctrlKey || altKey || metaKey) return false;
+            if (key === 'Enter' && aim) {
+              settle(aimAt(aim.point, context));
+              return true;
             }
-            const { count, isHidden, isFighting } = choice;
-            finish();
-            const spot = { sceneId, floorId, boxes, names: [], until: Date.now() + RECENT_TIME };
-            recent.push(spot);
-            placing = placing
-              .then(async () => {
-                if (stopping.signal.aborted) return;
-                const placed = await place(creature, spot, { count, isHidden });
-                if (!isFighting) return;
-                joining = joining
-                  .then(() => join(placed))
-                  .catch((error: unknown) =>
-                    reportFailure(api, 'Отряд на карте, но в бой не попал', error),
-                  );
-              })
-              .catch((error: unknown) => reportFailure(api, 'Не удалось поставить отряд', error));
+            const step = STEPS[key];
+            if (!step && key !== 'Enter') return false;
+            const { width = 0, height = 0 } = api.scene.getCurrentScene() ?? {};
+            // Мышь ещё не была на карте: начинаем с её середины.
+            const point =
+              aim && step
+                ? movePoint(aim.point, step, context.grid, { width, height })
+                : { x: width / 2, y: height / 2 };
+            aim = aimAt(point, context);
+            draw();
+            return true;
           },
           onDeactivate: finish,
         });
@@ -286,7 +319,7 @@ export const squad: Feature = {
         id: MENU_ITEM,
         target: 'creature',
         label: 'Поставить отряд',
-        icon: 'tabler:users-group',
+        icon: 'tabler:circles',
         gmOnly: true,
         onSelect: ({ entityId }) => startAiming(findCreature(entityId)),
       });

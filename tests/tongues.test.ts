@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import LanguagePicker from '../src/tongues/LanguagePicker.vue';
 import { RESTORE_DELAY } from '../src/tongues/draft';
 import { garble } from '../src/tongues/garble';
 import { startTongues } from '../src/tongues/speech';
@@ -91,7 +92,7 @@ describe('руны вместо речи', () => {
 
 /** Всё, что написано в открытом списке языков. */
 const listOptions = (): string[] =>
-  [...document.querySelectorAll('.tongues-list__scroll > *')].map((it) => it.textContent.trim());
+  [...document.querySelectorAll('.qol-tongues-list__scroll > *')].map((it) => it.textContent.trim());
 
 describe('выбор языка у поля чата', () => {
   const languages = (count: number) =>
@@ -101,35 +102,61 @@ describe('выбор языка у поля чата', () => {
     const { slots, ...fake } = setup({ isGM: true });
     fake.languages.all = languages(count);
     const picker = mount(slots.get('chat:composer-actions')!, { attachTo: document.body });
-    const toggle = picker.get('.tongues__toggle');
+    const toggle = picker.get('.qol-tongues__toggle');
     await toggle.trigger('click');
     const press = async (label: string) => {
-      const items = [...document.querySelectorAll<HTMLElement>('.tongues-list__item')];
+      const items = [...document.querySelectorAll<HTMLElement>('.qol-tongues-list__item')];
       items.find((it) => it.textContent.trim() === label)!.click();
       await nextTick();
     };
     const type = async (text: string) => {
-      const input = document.querySelector<HTMLInputElement>('.tongues-list__search')!;
+      const input = document.querySelector<HTMLInputElement>('.qol-tongues-list__search')!;
       input.value = text;
       input.dispatchEvent(new Event('input'));
       await nextTick();
       return input;
     };
-    const isOpen = () => document.querySelector('.tongues-list') !== null;
+    const isOpen = () => document.querySelector('.qol-tongues-list') !== null;
     return { ...fake, picker, toggle, press, type, isOpen };
   }
   afterEach(() => document.body.replaceChildren());
 
+  it('отодвигает поле чата под строку языка и возвращает его на место', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(24);
+    const field = document.body.appendChild(document.createElement('div'));
+    field.className = 'chat-input-root';
+    const props = { languages: languages(3), hint: null, selectedId: 'id-1', recentIds: [], onOpen() {}, onPick() {} };
+    const picker = mount(LanguagePicker, { attachTo: field, props });
+    const margin = async () => {
+      await nextTick();
+      await nextTick();
+      return field.style.marginTop;
+    };
+    expect(await margin()).toBe('8px');
+    await picker.setProps({ selectedId: null });
+    expect(await margin()).toBe('');
+    await picker.setProps({ selectedId: 'id-1' });
+    expect(await margin()).toBe('8px');
+    // Языков в мире не осталось: кнопка пропадает вместе со строкой.
+    await picker.setProps({ languages: [], selectedId: null });
+    expect(await margin()).toBe('');
+    await picker.setProps(props);
+    expect(await margin()).toBe('8px');
+    picker.unmount();
+    expect(field.style.marginTop).toBe('');
+    vi.restoreAllMocks();
+  });
+
   it('короткий список показывает целиком, без поиска', async () => {
     const { picker, press, send, isOpen } = await open(3);
-    expect(document.querySelector('.tongues-list__search')).toBeNull();
+    expect(document.querySelector('.qol-tongues-list__search')).toBeNull();
     expect(listOptions()).toEqual(['Обычная речь', 'Язык 0', 'Язык 1', 'Язык 2']);
     await press('Язык 1');
     expect(isOpen()).toBe(false);
-    expect(picker.get('.tongues__current').text()).toBe('Язык: Язык 1');
+    expect(picker.get('.qol-tongues__current').text()).toBe('Язык: Язык 1');
     expect((send(typed('Тайна')) as OutgoingMessage).content).toContain('Язык 1');
-    await picker.get('.tongues__reset').trigger('click');
-    expect(picker.find('.tongues__badge').exists()).toBe(false);
+    await picker.get('.qol-tongues__reset').trigger('click');
+    expect(picker.find('.qol-tongues__badge').exists()).toBe(false);
     expect(send(typed('Привет'))).toBeUndefined();
     picker.unmount();
   });
@@ -150,7 +177,7 @@ describe('выбор языка у поля чата', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     await nextTick();
     expect(isOpen()).toBe(false);
-    expect(picker.get('.tongues__current').text()).toBe('Язык: Язык 11');
+    expect(picker.get('.qol-tongues__current').text()).toBe('Язык: Язык 11');
     picker.unmount();
   });
 
@@ -168,7 +195,7 @@ describe('выбор языка у поля чата', () => {
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     await nextTick();
     expect(isOpen()).toBe(false);
-    expect(picker.find('.tongues__badge').exists()).toBe(false);
+    expect(picker.find('.qol-tongues__badge').exists()).toBe(false);
     picker.unmount();
   });
 });
@@ -299,7 +326,7 @@ describe('языки', () => {
     emit('actor:updated', entities[0]!);
     const picker = mount(slots.get('chat:composer-actions')!, { attachTo: document.body });
     const options = () => listOptions();
-    await picker.get('.tongues__toggle').trigger('click');
+    await picker.get('.qol-tongues__toggle').trigger('click');
     expect(options()).toEqual(['Обычная речь', 'Щёлкните по токену персонажа, за которого говорите']);
     expect(speak('эльф')).toMatch(/^Щёлкните/);
     emit('render:actor-sheet', 'ranger');

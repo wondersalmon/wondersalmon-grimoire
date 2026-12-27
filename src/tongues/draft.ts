@@ -3,7 +3,7 @@ export const RESTORE_DELAY = 50;
 
 /** Поле чата, рядом с которым стоит список языков. */
 function findEditor(): HTMLElement | null {
-  let parent = document.querySelector('.tongues__toggle')?.parentElement;
+  let parent = document.querySelector('.qol-tongues__toggle')?.parentElement;
   while (parent) {
     const editor = parent.querySelector<HTMLElement>('[contenteditable="true"]');
     if (editor) return editor;

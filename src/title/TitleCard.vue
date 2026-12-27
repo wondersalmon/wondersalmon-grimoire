@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ShallowRef } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
 import { FADE, type Shown } from './caption';
 
 defineProps<{
@@ -52,9 +53,7 @@ defineProps<{
           :title="title.value.duration === null ? 'Убрать у всех' : 'Закрепить у всех'"
           @click="onPin"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
-          </svg>
+          <AppIcon :name="title.value.duration === null ? 'close' : 'pin'" />
         </button>
       </span>
     </div>
@@ -151,11 +150,6 @@ defineProps<{
 .qol-title__pin svg {
   width: 20px;
   height: 20px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 /* Ниже стоит панель перерыва. */

@@ -176,7 +176,7 @@ describe('окно «Гримуар мастера»', () => {
   it('образцы рисуются для каждого варианта оформления', async () => {
     const { press, change } = await open();
     await press('Настроить: Титр');
-    await form.get('.qol-title-sample__play').trigger('click');
+    await form.get('.qol-feature__play').trigger('click');
     expect(form.get('.qol-title-sample').text()).toBe('Три дня спустя');
 
     await form.findAll('[role="tab"]')[1]!.trigger('click');

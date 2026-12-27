@@ -155,7 +155,7 @@ async function step(direction: 1 | -1): Promise<void> {
 }
 
 .qol-group__title {
-  color: var(--qol-accent);
+  color: var(--qol-accent-text);
 }
 
 .qol-group small {

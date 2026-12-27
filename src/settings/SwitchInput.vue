@@ -56,4 +56,11 @@ async function change(event: Event): Promise<void> {
 .qol-switch:checked::before {
   transform: translateX(16px);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .qol-switch,
+  .qol-switch::before {
+    transition: none;
+  }
+}
 </style>

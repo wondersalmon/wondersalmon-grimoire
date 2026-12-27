@@ -53,3 +53,30 @@ export function planSquad(options: {
 }
 
 export const toCenter = ({ x, y, size }: Box): Point => ({ x: x + size / 2, y: y + size / 2 });
+
+/**
+ * Сдвигает прицел в соседнюю клетку и не выпускает его с карты. Соседа ищем мелкими шагами:
+ * ряды гексов стоят ближе друг к другу, чем ширина клетки. Вторая координата остаётся
+ * прежней, иначе на гексах путь вниз уводил бы вбок.
+ */
+export function movePoint(
+  point: Point,
+  step: Point,
+  grid: CanvasGrid,
+  bounds: { width: number; height: number },
+): Point {
+  const centerAt = ({ x, y }: Point) => grid.cellCenter(grid.cellAtPoint(x, y));
+  const start = centerAt(point);
+  const stride = getCellSize(grid, point) / 10;
+  const isInside = (value: number, limit: number) => limit <= 0 || (value >= 0 && value < limit);
+  for (let count = 1; count <= 20; count += 1) {
+    const next = { x: point.x + step.x * stride * count, y: point.y + step.y * stride * count };
+    if (!isInside(next.x, bounds.width) || !isInside(next.y, bounds.height)) break;
+    const center = centerAt(next);
+    // Соседа сбоку не считаем: на границе двух гексов клетка меняется и без движения вперёд.
+    const progress = step.x ? center.x - start.x : center.y - start.y;
+    if (Math.abs(progress) < stride) continue;
+    return { x: step.x ? center.x : point.x, y: step.y ? center.y : point.y };
+  }
+  return point;
+}

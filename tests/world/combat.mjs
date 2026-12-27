@@ -43,20 +43,20 @@ export default (table) =>
 
     // Своё напоминание игрока: видит он один.
     await player.menu(hero.tokenId, 'Напомнить в бою');
-    await player.wait(`document.querySelector('.reminder-window input')`, 5);
-    check('игроку не предлагают писать в чат', (await count(player, '.reminder-window select')) === 0);
-    await player.eval(`document.querySelector('.reminder-window input').focus()`);
+    await player.wait(`document.querySelector('.qol-reminder input')`, 5);
+    check('игроку не предлагают писать в чат', (await count(player, '.qol-reminder select')) === 0);
+    await player.eval(`document.querySelector('.qol-reminder input').focus()`);
     await player.type('Личное напоминание');
     await player.press('Напомнить');
-    await eventually('окно игрока закрылось', () => count(player, '.reminder-window'), (it) => it === 0);
+    await eventually('окно игрока закрылось', () => count(player, '.qol-reminder'), (it) => it === 0);
 
     // Напоминание: срабатывает у мастера в начале хода героя через раунд.
     await gm.menu(hero.tokenId, 'Напомнить в бою');
-    await gm.wait(`document.querySelector('.reminder-window input')`, 5);
-    await gm.eval(`document.querySelector('.reminder-window input').focus()`);
+    await gm.wait(`document.querySelector('.qol-reminder input')`, 5);
+    await gm.eval(`document.querySelector('.qol-reminder input').focus()`);
     await gm.type('Проверка напоминания');
     await gm.press('Напомнить');
-    await eventually('окно напоминания закрылось', () => count(gm, '.reminder-window'), (it) => it === 0);
+    await eventually('окно напоминания закрылось', () => count(gm, '.qol-reminder'), (it) => it === 0);
     check('напоминание молчит до срока', !(await shows(gm, 'Проверка напоминания')));
     for (let step = 0; step < 2; step++) {
       await gm.call('combat.nextTurn');
@@ -142,12 +142,12 @@ export default (table) =>
       await gm.click(x, y, 'right');
       await delay(500);
       await gm.press('Поставить отряд');
-      await eventually('плашка отряда открыта', () => count(gm, '.squad-bar'), (it) => it === 1);
+      await eventually('плашка отряда открыта', () => count(gm, '.qol-squad'), (it) => it === 1);
     };
     await openSquad();
-    check('плашка показывает формулу хитов', (await textOf(gm, '.squad-bar')).includes('1к1+4'));
+    check('плашка показывает формулу хитов', (await textOf(gm, '.qol-squad')).includes('1к1+4'));
     await gm.key('Escape');
-    await eventually('Escape убирает плашку', () => count(gm, '.squad-bar'), (it) => it === 0);
+    await eventually('Escape убирает плашку', () => count(gm, '.qol-squad'), (it) => it === 0);
     await openSquad();
     await gm.press('Меньше');
     await gm.press('Меньше');

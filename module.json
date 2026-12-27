@@ -315,6 +315,7 @@
     {
       "key": "remove-defeated-from",
       "label": "Уборка выбывших: что убирать",
+      "description": "Токены со сцены исчезают насовсем: Ctrl+Z их не вернёт.",
       "type": "select",
       "default": "combat",
       "options": [

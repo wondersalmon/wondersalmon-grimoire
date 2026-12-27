@@ -51,7 +51,7 @@ export const bossBar: Feature = {
         target: 'token',
         group: 'Мастер',
         label: 'Показать босс-бар',
-        icon: 'tabler:skull',
+        icon: 'tabler:crown',
         gmOnly: true,
         isVisible: (context) => !isBoss(context),
         // Имя не подставляем: игроки могли его ещё не знать.
@@ -67,7 +67,7 @@ export const bossBar: Feature = {
         target: 'token',
         group: 'Мастер',
         label: 'Убрать босс-бар',
-        icon: 'tabler:skull',
+        icon: 'tabler:crown-off',
         gmOnly: true,
         isVisible: isBoss,
         onSelect: (context) =>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ShallowRef } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
 import { MAX_COUNT, type SquadChoice } from './choice';
 
 defineProps<{
@@ -32,10 +33,17 @@ function onType(choice: SquadChoice, event: Event): void {
 
 <template>
   <Teleport to="body">
-    <div class="qol-panel squad-bar" role="dialog" aria-label="Отряд" @keydown.esc.stop="onCancel">
-      <div class="squad-bar__row">
-        <span class="squad-bar__name" :title="name">{{ name }}</span>
-        <span class="squad-bar__count">
+    <!-- Enter на кнопке плашки не должен заодно поставить отряд. -->
+    <div
+      class="qol-panel qol-squad"
+      role="dialog"
+      aria-label="Отряд"
+      @keydown.enter.stop
+      @keydown.esc.stop="onCancel"
+    >
+      <div class="qol-squad__row">
+        <span class="qol-squad__name" :title="name">{{ name }}</span>
+        <span class="qol-squad__count">
           <button
             type="button"
             class="qol-button"
@@ -46,7 +54,7 @@ function onType(choice: SquadChoice, event: Event): void {
             −
           </button>
           <input
-            class="qol-input squad-bar__input"
+            class="qol-input qol-squad__input"
             type="text"
             inputmode="numeric"
             aria-label="Сколько поставить"
@@ -68,7 +76,7 @@ function onType(choice: SquadChoice, event: Event): void {
         </span>
         <button
           type="button"
-          class="qol-button squad-bar__toggle"
+          class="qol-button qol-toggle"
           :aria-pressed="choice.isHidden"
           title="Игроки не увидят токены, пока вы их не покажете"
           @click="choice.isHidden = !choice.isHidden"
@@ -77,7 +85,7 @@ function onType(choice: SquadChoice, event: Event): void {
         </button>
         <button
           type="button"
-          class="qol-button squad-bar__toggle"
+          class="qol-button qol-toggle"
           :aria-pressed="choice.isFighting"
           title="Добавит в бой и бросит инициативу каждому. Если боя нет, начнёт его"
           @click="choice.isFighting = !choice.isFighting"
@@ -85,14 +93,14 @@ function onType(choice: SquadChoice, event: Event): void {
           В бой
         </button>
         <button type="button" class="qol-button" title="Отменить" aria-label="Отменить" @click="onCancel">
-          ✕
+          <AppIcon name="close" />
         </button>
       </div>
-      <div class="qol-muted squad-bar__note">
-        Щёлкните по карте, чтобы поставить<template v-if="hitPointsNote"> · {{ hitPointsNote }}</template>
+      <div class="qol-muted qol-squad__note">
+        Щёлкните по карте или нажмите Enter. Стрелки двигают прицел, Esc отменяет<template v-if="hitPointsNote"> · {{ hitPointsNote }}</template>
       </div>
       <!-- Пока мышь не на карте, места не считаны. -->
-      <div v-if="fitting.value !== null && fitting.value < choice.count" class="squad-bar__note" role="status">
+      <div v-if="fitting.value !== null && fitting.value < choice.count" class="qol-squad__note" role="status">
         Поместится {{ fitting.value }} из {{ choice.count }}
       </div>
     </div>
@@ -101,11 +109,12 @@ function onType(choice: SquadChoice, event: Event): void {
 
 <style>
 /* Над панелью быстрых действий VTTG. */
-.squad-bar {
+.qol-squad {
   position: fixed;
   bottom: 84px;
   left: 50%;
-  z-index: 40;
+  /* Готовить отряд можно и на паузе. Пауза VTTG — 3100, интерфейс стола — от 3200. */
+  z-index: 3150;
   width: max-content;
   max-width: calc(100vw - 16px);
   font-size: 13px;
@@ -114,7 +123,7 @@ function onType(choice: SquadChoice, event: Event): void {
   transform: translateX(-50%);
 }
 
-.squad-bar__row {
+.qol-squad__row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -122,8 +131,8 @@ function onType(choice: SquadChoice, event: Event): void {
   justify-content: center;
 }
 
-.squad-bar__name {
-  max-width: 220px;
+.qol-squad__name {
+  max-width: min(220px, 60vw);
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--qol-heading);
@@ -131,30 +140,18 @@ function onType(choice: SquadChoice, event: Event): void {
   white-space: nowrap;
 }
 
-.squad-bar__count {
+.qol-squad__count {
   display: flex;
   gap: 2px;
   align-items: center;
 }
 
-.squad-bar__input {
+.qol-squad__input {
   width: 36px;
   text-align: center;
 }
 
-.squad-bar__toggle {
-  padding: 0 10px;
-  border: 1px solid var(--ui-border-accented, #52525b);
-}
-
-.squad-bar__toggle[aria-pressed='true'],
-.squad-bar__toggle[aria-pressed='true']:hover:not(:disabled) {
-  color: var(--qol-on-accent);
-  background-color: var(--qol-accent);
-  border-color: var(--qol-accent);
-}
-
-.squad-bar__note {
+.qol-squad__note {
   margin-top: 6px;
   font-size: 12px;
   text-align: center;

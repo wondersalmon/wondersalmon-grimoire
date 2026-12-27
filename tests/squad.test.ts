@@ -4,9 +4,9 @@ import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { squad } from '../src/squad';
-import { createScatter, planSquad } from '../src/squad/aim';
+import { createScatter, movePoint, planSquad } from '../src/squad/aim';
 import { findNextNumber, toBaseName } from '../src/squad/names';
-import type { Encounter, SceneToken } from '../src/shared/vttg';
+import type { CanvasGrid, Encounter, Point, SceneToken } from '../src/shared/vttg';
 import { createApi, createGrid } from './fakeApi';
 
 const GOBLIN = {
@@ -40,7 +40,7 @@ function setup({ isGM = true, creatures = [GOBLIN, OGRE] as object[] | null } = 
 
   const context = { grid: createGrid(), getViewedFloorId: () => 'base' };
   const pointer = (x: number, y: number, button = 0) => ({ worldX: x, worldY: y, button });
-  const bar = () => document.querySelector<HTMLElement>('.squad-bar');
+  const bar = () => document.querySelector<HTMLElement>('.qol-squad');
   async function open(entityId = 'goblin') {
     await fake.menu.get('squad')!.onSelect({ entityId });
     const slot = fake.slots.get('scene:overlay');
@@ -58,9 +58,14 @@ function setup({ isGM = true, creatures = [GOBLIN, OGRE] as object[] | null } = 
   }
   const move = (x: number, y: number) =>
     fake.tools.get('squad')!.onPointerMove!(pointer(x, y), context);
+  const key = (name: string, modifiers = {}) =>
+    fake.tools.get('squad')!.onKeyDown!(
+      { key: name, ctrlKey: false, altKey: false, metaKey: false, ...modifiers },
+      context,
+    );
   const called = (name: string) => fake.calls.filter(([it]) => it === name).map(([, ...args]) => args);
   const copies = () => called('tokens.placeCopy').map(([, input]) => input as Record<string, unknown>);
-  return { ...fake, open, press, click, move, bar, called, copies };
+  return { ...fake, open, press, click, move, key, bar, called, copies };
 }
 
 describe('номера отряда', () => {
@@ -330,11 +335,96 @@ describe('отряд монстров', () => {
     expect(copies()).toEqual([]);
   });
 
+  it('с клавиатуры: стрелки двигают прицел на клетку, Enter ставит', async () => {
+    const { open, press, move, key, copies, tools } = setup();
+    await open();
+    for (let left = 5; left > 1; left -= 1) await press('Меньше');
+    move(510, 510);
+    expect([key('ArrowRight'), key('ArrowDown'), key('Enter')]).toEqual([true, true, true]);
+    await flushPromises();
+    expect(copies()).toMatchObject([{ x: 575, y: 575 }]);
+    expect(tools.size).toBe(0);
+  });
+
+  it('без мыши первый Enter только показывает прицел, чужие клавиши остаются сцене', async () => {
+    const { open, key, copies, openFloor } = setup();
+    const floor = openFloor('squad-ghosts');
+    await open();
+    expect([key('Escape'), key('Delete'), key('ArrowLeft', { ctrlKey: true })]).toEqual([false, false, false]);
+    expect(key('Enter')).toBe(true);
+    await flushPromises();
+    expect(copies()).toEqual([]);
+    expect(floor.visible()[0]!.strokes).toBe(5);
+    key('Enter');
+    await flushPromises();
+    expect(copies()).toHaveLength(5);
+  });
+
+  it('прицел не уходит за край карты', () => {
+    const bounds = { width: 200, height: 200 };
+    const corner = { x: 10, y: 190 };
+    expect(movePoint(corner, { x: -1, y: 0 }, createGrid(), bounds)).toEqual(corner);
+    expect(movePoint(corner, { x: 0, y: 1 }, createGrid(), bounds)).toEqual(corner);
+    expect(movePoint(corner, { x: 1, y: 0 }, createGrid(), bounds)).toEqual({ x: 75, y: 190 });
+  });
+
+  it.each([
+    ['острым', 'y'],
+    ['плоским', 'x'],
+  ] as const)('на гексах с %s верхом стрелка не пропускает клетки', (_, axis) => {
+    const size = 50;
+    const across = axis === 'y' ? 'x' : 'y';
+    /** Ряды идут вдоль `axis` через три четверти высоты гекса, нечётные сдвинуты на полклетки. */
+    const pitch = size * 0.75 * (2 / Math.sqrt(3));
+    const centerOf = ({ row, column }: { row: number; column: number }) =>
+      ({ [axis]: row * pitch, [across]: (column + (row % 2) / 2) * size }) as unknown as Point;
+    const cellAtPoint = (x: number, y: number) => {
+      const cells = Array.from({ length: 400 }, (__, index) => ({ row: Math.floor(index / 20), column: index % 20 }));
+      // На границе двух гексов погрешность решает то в одну сторону, то в другую.
+      const noise = (column: number) => (column % 2) * 1e-6 * Math.sin(x * 7 + y * 7);
+      const distance = (cell: (typeof cells)[number]) =>
+        Math.hypot(centerOf(cell).x - x, centerOf(cell).y - y) + noise(cell.column);
+      return cells.reduce((best, cell) => (distance(cell) < distance(best) ? cell : best));
+    };
+    const grid = {
+      cellAtPoint,
+      cellCenter: centerOf,
+      cellPolygon: (cell: { row: number; column: number }) => {
+        const { x, y } = centerOf(cell);
+        return [{ x: x - size / 2, y }, { x: x + size / 2, y }];
+      },
+    } as unknown as CanvasGrid;
+    const walk = (step: Point) => {
+      let point = centerOf({ row: 4, column: 4 });
+      return Array.from({ length: 8 }, () => {
+        point = movePoint(point, step, grid, { width: 0, height: 0 });
+        return cellAtPoint(point.x, point.y);
+      });
+    };
+    const along = walk({ x: 0, y: 0, [axis]: 1 });
+    expect(along.map(({ row }) => row)).toEqual([5, 6, 7, 8, 9, 10, 11, 12]);
+    expect([3, 4]).toContain(along.at(-1)!.column);
+    expect(walk({ x: 0, y: 0, [across]: 1 }).map(({ column }) => column)).toEqual([5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  it('Enter на кнопке плашки не доходит до сцены', async () => {
+    const { open, bar } = setup();
+    await open();
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    const button = bar()!.querySelector('button')!;
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(heard).not.toHaveBeenCalled();
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(heard).toHaveBeenCalledOnce();
+    window.removeEventListener('keydown', heard);
+  });
+
   it('Escape на карте тоже отменяет, а новый выбор заменяет прежний', async () => {
     const { open, tools, bar } = setup();
     await open();
     await open('ogre');
-    expect(document.querySelectorAll('.squad-bar')).toHaveLength(1);
+    expect(document.querySelectorAll('.qol-squad')).toHaveLength(1);
     expect(bar()!.textContent).toContain('Огр');
     tools.get('squad')!.onDeactivate!();
     await nextTick();

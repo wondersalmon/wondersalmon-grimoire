@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
 import type { SettingDefinition, SettingValue } from '../shared/vttg';
 import type { FeatureEntry, SettingValues } from '../sections';
-import GearIcon from './GearIcon.vue';
 import SwitchInput from './SwitchInput.vue';
 
 const props = defineProps<{
@@ -84,7 +84,7 @@ const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
           title="Настроить"
           @click="isLookOpen = !isLookOpen"
         >
-          <GearIcon />
+          <AppIcon name="gear" />
         </button>
         <button
           type="button"
@@ -130,7 +130,7 @@ const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
             </option>
           </select>
           <input v-else type="text" :value="values[field.key]" @change="change(field, $event)" />
-          <small v-if="field.description && field.type !== 'select'">{{ field.description }}</small>
+          <small v-if="field.description">{{ field.description }}</small>
         </label>
         <button v-if="isChanged" type="button" class="qol-feature__reset" @click="reset">
           По умолчанию
@@ -186,7 +186,6 @@ const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
   font-weight: 400;
   line-height: 20px;
   color: var(--ui-text-muted, #a1a1aa);
-  white-space: nowrap;
   border: 1px solid var(--ui-border-accented, #52525b);
   border-radius: 6px;
 }
@@ -236,8 +235,14 @@ const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
   margin-left: 8px;
 }
 
-.qol-feature--off :is(.qol-feature__name, .qol-feature__about) {
-  opacity: 0.55;
+/* Текст не гасим: про выключенную функцию как раз и читают, стоит ли её включить. */
+.qol-feature--off .qol-feature__name {
+  font-weight: 400;
+  color: var(--ui-text, #e5e7eb);
+}
+
+.qol-feature--off .qol-feature__actions button {
+  opacity: 0.6;
 }
 
 .qol-feature__hint {
@@ -314,5 +319,20 @@ const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
   overflow: hidden;
   background: radial-gradient(circle at 30% 20%, #6b7257, #3a4034);
   border-radius: 8px;
+}
+
+/* Кнопка на самом образце. */
+.qol-feature__play {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 12px;
+  color: #fff;
+  cursor: pointer;
+  background-color: rgb(0 0 0 / 60%);
+  border: 0;
+  border-radius: 6px;
 }
 </style>

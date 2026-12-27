@@ -314,6 +314,14 @@ export interface ToolPointer {
   button: number;
 }
 
+/** Клавиша, нажатая не в поле ввода. */
+export interface ToolKey {
+  key: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+}
+
 export interface ToolContext {
   grid: CanvasGrid;
   getViewedFloorId(): string;
@@ -480,6 +488,8 @@ export interface ModuleApi {
       cursor?: string;
       onPointerDown?(pointer: ToolPointer, context: ToolContext): void;
       onPointerMove?(pointer: ToolPointer, context: ToolContext): void;
+      /** `true` — клавиша обработана, сцена её не трогает. */
+      onKeyDown?(key: ToolKey, context: ToolContext): boolean;
       /** Выбран другой инструмент, нажат Escape или закрыта сцена. */
       onDeactivate?(): void;
     }): string;

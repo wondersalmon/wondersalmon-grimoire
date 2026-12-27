@@ -318,9 +318,9 @@ describe('напоминание', () => {
     const view = open();
     expect(view.get('li').text()).toContain('раунд 4');
     await view.get('input[type="number"]').setValue('');
-    expect(view.get('.reminder-window__hint').text()).toContain('целое число');
+    expect(view.get('.qol-reminder__hint').text()).toContain('целое число');
     await view.get('input[type="number"]').setValue(2);
-    expect(view.get('.reminder-window__hint').text()).toContain('раунд 3');
+    expect(view.get('.qol-reminder__hint').text()).toContain('раунд 3');
     await view.get('li button').trigger('click');
     await flushPromises();
     expect(view.find('li').exists()).toBe(false);
@@ -336,7 +336,7 @@ describe('напоминание', () => {
       setEncounter(encounter(0, 1, more));
       await view.get('form').trigger('submit');
       await flushPromises();
-      expect(view.get('.reminder-window__hint').text()).toContain('не в бою');
+      expect(view.get('.qol-reminder__hint').text()).toContain('не в бою');
     }
     expect(stored.size).toBe(0);
   });

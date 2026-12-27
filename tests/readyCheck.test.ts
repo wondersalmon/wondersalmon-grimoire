@@ -588,6 +588,11 @@ describe('панель перерыва', () => {
     vi.advanceTimersByTime(1000);
     await nextTick();
     expect(panel.get('[role="timer"]').text()).toBe('4:59');
+    const pressed = () => panel.findAll('footer [aria-pressed="true"]').map((it) => it.text());
+    expect(pressed()).toEqual(['5']);
+    gm.room.setCountdown(10);
+    await nextTick();
+    expect(pressed()).toEqual([]);
 
     await panel.get('.qol-break__person').trigger('click');
     expect(statuses(gm)).toEqual({ bard: 'back' });

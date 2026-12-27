@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import AppIcon from '../shared/AppIcon.vue';
 import type { PollRoom } from './pollRoom';
 
 const props = defineProps<{ room: PollRoom }>();
@@ -43,7 +44,7 @@ const result = computed(() => {
           aria-label="Скрыть голосование"
           @click="room.hide"
         >
-          ×
+          <AppIcon name="close" />
         </button>
       </header>
 
@@ -59,7 +60,7 @@ const result = computed(() => {
             {{ label }}
           </button>
           <div v-else class="qol-poll__option" :class="{ 'qol-poll__option--best': isBest }">
-            <span>{{ label }}</span>
+            <span><AppIcon v-if="isBest" name="check" /> {{ label }}</span>
             <span class="qol-poll__count">{{ count }}</span>
             <span v-if="!poll.counts && names.length > 0" class="qol-muted qol-poll__names">
               {{ names.join(', ') }}
@@ -101,12 +102,12 @@ const result = computed(() => {
   left: 50%;
   /* Пауза VTTG — 3100, интерфейс стола — от 3200. */
   z-index: 3150;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   /* По бокам на узком экране стоят панели стола. */
   width: min(360px, calc(100vw - 124px));
   max-height: 50vh;
-  overflow-y: auto;
   font-size: 13px;
   line-height: 1.3;
   color: var(--ui-text, #e5e7eb);
@@ -131,11 +132,28 @@ body:has(.qol-break) .qol-poll {
 /* Слева места нет: встаёт над перерывом. */
 @media (width < 1200px) {
   body:has(.qol-break) .qol-poll {
-    top: 60px;
+    top: var(--qol-header-height);
     left: 50%;
     width: min(360px, calc(100vw - 124px));
-    max-height: calc(30vh - 60px);
+    max-height: calc(30vh - var(--qol-header-height));
     transform: translateX(-50%);
+  }
+}
+
+/* И над ним места нет: встают рядом, голосование слева, перерыв справа. */
+@media (540px <= width < 1200px) and (height < 900px) {
+  body:has(.qol-break) .qol-poll {
+    left: 62px;
+    width: calc(50vw - 68px);
+    max-height: calc(100vh - var(--qol-header-height) - 10px);
+    transform: none;
+  }
+}
+
+/* На телефоне и узком планшете рядом тесно: экран делят пополам, голосование сверху. */
+@media (width < 540px), (width < 760px) and (height >= 900px) {
+  body:has(.qol-break) .qol-poll {
+    max-height: calc((100vh - var(--qol-header-height) - 20px) / 2);
   }
 }
 
@@ -147,17 +165,28 @@ body:has(.qol-break) .qol-poll {
   justify-content: space-between;
 }
 
+.qol-poll__head,
+.qol-poll__foot {
+  flex: none;
+}
+
 .qol-poll__head strong {
   min-width: 0;
+  max-height: 25vh;
+  overflow-y: auto;
   font-family: var(--qol-heading);
   font-size: 17px;
   font-weight: 400;
   overflow-wrap: anywhere;
 }
 
+/* Прокручиваются только варианты: вопрос и «Закончить» всегда на виду. */
 .qol-poll__options {
   display: grid;
   gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -185,6 +214,11 @@ body:has(.qol-break) .qol-poll {
   background-color: var(--ui-bg-accented, #3f3f46);
 }
 
+/* Снаружи рамку обрезал бы край списка. */
+.qol-button.qol-poll__option:focus-visible {
+  outline-offset: -2px;
+}
+
 /* Точнее, чем .qol-button:hover: выбранное не гаснет под мышью. */
 .qol-button.qol-poll__option[aria-pressed='true']:not(:disabled) {
   color: var(--qol-on-accent);
@@ -192,7 +226,14 @@ body:has(.qol-break) .qol-poll {
 }
 
 .qol-poll__option--best {
-  box-shadow: inset 0 0 0 1px var(--ui-success, #22c55e);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 2px var(--ui-success, #22c55e);
+}
+
+/* Сброс стилей приложения делает svg блоком, и значок встал бы над названием. */
+.qol-poll__option .qol-icon {
+  display: inline-block;
+  vertical-align: -3px;
 }
 
 .qol-poll__count {

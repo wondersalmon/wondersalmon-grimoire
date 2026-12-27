@@ -2,13 +2,29 @@
 :root {
   --qol-accent: #ff8a70;
   --qol-on-accent: #18181b;
+  /* Чистый коралловый на белом не читается: контраст 2,3 при норме 4,5. */
+  --qol-accent-text: color-mix(in srgb, var(--qol-accent) 60%, var(--ui-text-highlighted, #fff));
   --qol-heading: Georgia, 'Times New Roman', serif;
+  /* Где кончается шапка VTTG вместе с отступом. */
+  --qol-header-height: 64px;
+}
+
+/* На узком экране шапка VTTG занимает две строки. */
+@media (width < 1024px) {
+  :root {
+    --qol-header-height: 108px;
+  }
+}
+
+/* Ещё уже слой заходит под переключатель этажей, поэтому встаёт ниже него. */
+@media (width < 760px) {
+  :root {
+    --qol-header-height: 140px;
+  }
 }
 
 /* Классы Tailwind приложения модулю недоступны, цвета берём из темы VTTG. */
 .qol-overlay {
-  --qol-header-height: 64px;
-
   position: fixed;
   top: var(--qol-header-height);
   left: 50%;
@@ -23,20 +39,6 @@
   color: var(--ui-text, #e5e7eb);
   pointer-events: none;
   transform: translateX(-50%);
-}
-
-/* На узком экране шапка VTTG занимает две строки. */
-@media (width < 1024px) {
-  .qol-overlay {
-    --qol-header-height: 108px;
-  }
-}
-
-/* Ещё уже слой заходит под переключатель этажей, поэтому встаёт ниже него. */
-@media (width < 760px) {
-  .qol-overlay {
-    --qol-header-height: 140px;
-  }
 }
 
 .qol-panel {
@@ -106,4 +108,59 @@
 
 .qol-muted {
   color: var(--ui-text-muted, #a1a1aa);
+}
+
+/* Точнее, чем .qol-button:hover: главная кнопка не гаснет под мышью. */
+.qol-button.qol-button--main {
+  justify-self: start;
+  height: 34px;
+  padding: 0 16px;
+  font-weight: 600;
+  color: var(--qol-on-accent);
+  background-color: var(--qol-accent);
+}
+
+.qol-button.qol-button--main:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--qol-accent) 88%, #fff);
+}
+
+/* Кнопка-переключатель: дорожка и подпись. Состояние — в aria-pressed. */
+.qol-button.qol-toggle {
+  gap: 7px;
+  color: var(--ui-text, #e5e7eb);
+}
+
+.qol-toggle::before {
+  box-sizing: border-box;
+  width: 28px;
+  height: 16px;
+  content: '';
+  background:
+    radial-gradient(circle 6px at 8px 50%, var(--ui-bg, #18181b) 95%, transparent)
+    var(--ui-bg-accented, #3f3f46);
+  border-radius: 999px;
+}
+
+.qol-toggle[aria-pressed='true']::before {
+  background:
+    radial-gradient(circle 6px at 20px 50%, var(--ui-bg, #18181b) 95%, transparent)
+    var(--qol-accent);
+}
+
+/* Пальцем в мелкую кнопку не попасть. */
+@media (pointer: coarse) {
+  .qol-button {
+    min-width: 34px;
+    min-height: 34px;
+  }
+
+  .qol-input {
+    min-height: 34px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qol-fill {
+    transition: none;
+  }
 }
