@@ -166,6 +166,45 @@ describe('прикрепление', () => {
     expect(calls[0]!.at(-1)).toEqual({ animate: false, floorId: 'attic' });
   });
 
+  it.each([50, 100])(
+    'читает список один раз на токен при смене этажа группой из %i токенов',
+    async (size) => {
+      vi.useFakeTimers();
+      try {
+        const fake = setup([attach]);
+        for (let i = 0; i < size; i++) fake.add(`token-${i}`, 0);
+        const readScene = vi.spyOn(fake.api.scene, 'getCurrentScene');
+        for (let i = 0; i < size; i++) {
+          const id = `token-${i}`;
+          fake.emit('token:moved', 'scene', id, { x: 100, y: 0 }, { x: 0, y: 0 });
+          fake.moveToken(id, { x: 100, y: 0, floorId: 'attic' });
+          fake.emit('token:floor-changed', 'scene', id, 'attic');
+          await vi.advanceTimersByTimeAsync(20);
+        }
+        expect(readScene).toHaveBeenCalledTimes(size);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('ведёт цепочку на другой этаж без дополнительного таймера', async () => {
+    const fake = await linked();
+    fake.add('bag', 200);
+    fake.select('bag');
+    await fake.menu.get('attach')!.onSelect(fake.context('rider'));
+
+    const walk = fake.walk('horse', 300, 0, { floorId: 'attic' });
+    fake.emit('token:floor-changed', 'scene', 'horse', 'attic');
+    await walk;
+    expect(fake.api.scene.getCurrentScene()!.tokens).toMatchObject([
+      { id: 'horse', x: 300, floorId: 'attic' },
+      { id: 'rider', x: 350, floorId: 'attic' },
+      { id: 'bag', x: 400, floorId: 'attic' },
+    ]);
+    expect(fake.calls.filter(([call]) => call === 'tokens.move')).toHaveLength(2);
+  });
+
   it('открепляется', async () => {
     const { menu, walk, where, context } = await linked();
     expect(menu.get('detach')!.isVisible!(context('horse'))).toBe(false);

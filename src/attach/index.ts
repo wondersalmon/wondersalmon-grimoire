@@ -102,22 +102,16 @@ export const attach: Feature = {
       }
 
       /** Запоминает новое место прикреплённого токена, если его выбрал мастер, а носитель стоял. */
-      function settle(sceneId: string, riderId: string): void {
-        if (!getLanding(riderId)?.isPlaced) return;
-        const tokens = getTokens(sceneId);
-        const rider = tokens.find(({ id }) => id === riderId);
-        const link = getLink(sceneId, riderId);
+      function settle(sceneId: string, rider: SceneToken, tokens: readonly SceneToken[]): void {
+        if (!getLanding(rider.id)?.isPlaced) return;
+        const link = getLink(sceneId, rider.id);
         const carrier = tokens.find(({ id }) => id === link?.carrierId);
-        if (rider && carrier) relink(sceneId, rider, carrier);
+        if (carrier) relink(sceneId, rider, carrier);
       }
 
       /** Ставит прикреплённых на их места возле токена, который сдвинулся. */
-      function pull(sceneId: string, carrierId: string): void {
-        const tokens = getTokens(sceneId);
-        const carrier = tokens.find(({ id }) => id === carrierId);
-        if (!carrier) return;
-
-        const { floorId = 'base' } = carrier;
+      function pull(sceneId: string, carrier: SceneToken, tokens: readonly SceneToken[]): void {
+        const { id: carrierId, floorId = 'base' } = carrier;
         const landing = isTeleported(carrier) ? getLanding(carrierId) : null;
         for (const rider of tokens) {
           const link = getLink(sceneId, rider.id);
@@ -147,14 +141,24 @@ export const attach: Feature = {
         }
       }
 
-      // Если токен двигал другой участник, хук приходит раньше, чем меняются данные сцены.
-      const pullLater = (sceneId: string, tokenId: string) =>
+      const pending = new Set<string>();
+      onStop(() => pending.clear());
+      // Оба хука могут прийти при одном переносе. Объединяем их в той же микрозадаче,
+      // в которой и раньше читали обновлённую сцену.
+      const pullLater = (sceneId: string, tokenId: string) => {
+        const key = JSON.stringify([sceneId, tokenId]);
+        if (pending.has(key)) return;
+        pending.add(key);
         queueMicrotask(() => {
-          const token = getTokens(sceneId).find(({ id }) => id === tokenId);
-          if (token && !isTeleported(token)) forgetLanding(tokenId);
-          settle(sceneId, tokenId);
-          pull(sceneId, tokenId);
+          if (!pending.delete(key)) return;
+          const tokens = getTokens(sceneId);
+          const token = tokens.find(({ id }) => id === tokenId);
+          if (!token) return;
+          if (!isTeleported(token)) forgetLanding(tokenId);
+          settle(sceneId, token, tokens);
+          pull(sceneId, token, tokens);
         });
+      };
       listen(api, onStop, 'token:moved', pullLater);
       listen(api, onStop, 'token:floor-changed', pullLater);
 
