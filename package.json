@@ -14,7 +14,7 @@
     "test": "vitest run",
     "typecheck": "vue-tsc --noEmit",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
-    "format": "eslint . --fix && prettier --write .",
+    "format": "prettier --write . && eslint . --fix",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "check:emails": "node scripts/emails.mjs",
     "check:changelog": "node scripts/changelog.mjs",

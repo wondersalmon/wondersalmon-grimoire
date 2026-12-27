@@ -31,9 +31,12 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
+    // Состав параметров слота задаёт VTTG, нам важны только имена.
+    files: ['src/shared/healthProbe.ts'],
+    rules: { 'vue/require-prop-types': 'off' },
+  },
+  {
     rules: {
-      // Состав параметров слота задаёт VTTG, нам важны только имена.
-      'vue/require-prop-types': 'off',
       // Плашка отряда меняет поля общего объекта, а сам объект не подменяет.
       'vue/no-mutating-props': ['error', { shallowOnly: true }],
     },
