@@ -64,7 +64,9 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
   const made = {};
   try {
     const { user } = await player.state();
-    made.rat = (await gm.call('creatures.create', { name: '[тест] Крыса', system: creature(20) })).id;
+    made.rat = (
+      await gm.call('creatures.create', { name: '[тест] Крыса', system: creature(20) })
+    ).id;
     made.hero = (
       await gm.call('actors.create', {
         name: '[тест] Герой',
@@ -74,7 +76,11 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
     ).id;
     await gm.wait(`api.scene.getAllActors().some(({ id }) => id === ${json(made.hero)})`);
     // Вторая сцена нужна, чтобы уйти с первой и вернуться.
-    const { sceneId: neighborId } = await fixture({ ...scene, scene: 'Соседняя сцена', tokens: [] });
+    const { sceneId: neighborId } = await fixture({
+      ...scene,
+      scene: 'Соседняя сцена',
+      tokens: [],
+    });
     const { sceneId, tokens } = await fixture({
       ...scene,
       tokens: [
@@ -87,7 +93,9 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
     await player.wait(
       `api.scene.getCurrentScene()?.id === ${json(sceneId)} && api.scene.getCurrentScene().tokens.length === 3`,
     );
-    const [hero, rat, second] = ['[тест] Герой', made.rat, `${made.rat} #2`].map((key) => tokens[key]);
+    const [hero, rat, second] = ['[тест] Герой', made.rat, `${made.rat} #2`].map(
+      (key) => tokens[key],
+    );
     playedFrom = (await gm.state()).lastEvent;
     const work = play({
       gm: guard(track(gm, authors[0])),
@@ -143,7 +151,9 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
         // По имени события ищутся по части, поэтому сверяем его целиком.
         const list = async (after) =>
           (await gm.events({ name: 'chat:message', after }))
-            .filter(({ name, args }) => name === 'chat:message' && authors.includes(args[0].authorId))
+            .filter(
+              ({ name, args }) => name === 'chat:message' && authors.includes(args[0].authorId),
+            )
             .map(({ args }) => args[0]);
         const own = new Set();
         // Написанное руками под теми же учётными записями остаётся: своё — первое после отправки.
@@ -160,10 +170,14 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
     }
     if (before.scene) await tidy('сцена', () => gm.call('scene.openScene', before.scene.id));
   }
-  check('стол убран', !(await gm.call('scene.getAllActors')).some(({ name }) => name.startsWith('[тест]')));
+  check(
+    'стол убран',
+    !(await gm.call('scene.getAllActors')).some(({ name }) => name.startsWith('[тест]')),
+  );
 }
 
-export const count = (user, selector) => user.eval(`document.querySelectorAll(${json(selector)}).length`);
+export const count = (user, selector) =>
+  user.eval(`document.querySelectorAll(${json(selector)}).length`);
 export const textOf = (user, selector) =>
   user.eval(`document.querySelector(${json(selector)})?.innerText ?? null`);
 /** Виден ли текст где-нибудь на странице, например в уведомлении. */
@@ -181,8 +195,13 @@ export async function isDrawn(user, { tokenId }, feature) {
 export async function setPaused(gm, isPaused) {
   if ((await gm.state()).paused === isPaused) return;
   const icon = isPaused ? 'M6 6a1 1 0 0 1 1-1h2' : 'M7 4v16l13-8';
-  await gm.eval(`document.querySelector('.hud-rail button path[d^="${icon}"]').closest('button').click()`);
-  await gm.wait(`globalThis.__VTTHost['@/stores/worldStore'].useWorldStore().isGamePaused === ${isPaused}`, 5);
+  await gm.eval(
+    `document.querySelector('.hud-rail button path[d^="${icon}"]').closest('button').click()`,
+  );
+  await gm.wait(
+    `globalThis.__VTTHost['@/stores/worldStore'].useWorldStore().isGamePaused === ${isPaused}`,
+    5,
+  );
 }
 
 export async function placeOf(user, tokenId) {

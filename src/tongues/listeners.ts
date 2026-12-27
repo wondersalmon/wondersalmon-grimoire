@@ -69,7 +69,9 @@ export function createListeners(
   /** Предупреждает один раз, пока набор не поместившихся языков не изменится. */
   function reportDropped(dropped: string[]): void {
     const languages = knowledge.listAll();
-    const labels = dropped.map((id) => languages.find((it) => it.id === id)?.label ?? id).join(', ');
+    const labels = dropped
+      .map((id) => languages.find((it) => it.id === id)?.label ?? id)
+      .join(', ');
     if (labels && labels !== lastDropped) {
       api.notifications.warning(
         'Список языков не поместился',

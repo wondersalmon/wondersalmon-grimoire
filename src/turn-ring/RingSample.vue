@@ -69,7 +69,12 @@ const tokens = computed(() => {
         :class="{ 'qol-ring-sample__spin': shape.isSpinning }"
         :style="{ animationDuration: `${SPIN_TIME}ms` }"
       >
-        <component :is="tag" v-for="({ tag, ...mark }, index) in token.marks" :key="index" v-bind="mark" />
+        <component
+          :is="tag"
+          v-for="({ tag, ...mark }, index) in token.marks"
+          :key="index"
+          v-bind="mark"
+        />
       </g>
       <circle :cx="HALF" :cy="HALF" :r="HALF" fill="#8b8f86" />
       <text :x="HALF" y="98" text-anchor="middle" fill="#fff" font-size="12">{{ token.name }}</text>

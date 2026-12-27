@@ -101,10 +101,7 @@ export const reminder: Feature = {
         fired.add(due.id);
         const removal = sweep(due);
         const actorName = due.actorName || findName(due.actorId);
-        api.notifications.info(
-          actorName ? `Напоминание: ${actorName}` : 'Напоминание',
-          due.text,
-        );
+        api.notifications.info(actorName ? `Напоминание: ${actorName}` : 'Напоминание', due.text);
         if (due.audience === 'none') return;
         if (due.authorId === userId) {
           send(due);
@@ -114,10 +111,13 @@ export const reminder: Feature = {
         // нет — её убрал автор: напоминание сработало у него или отменено.
         // Если же стереть не вышло, автора может не быть на связи: пишем и тогда.
         if ((await removal) === 'gone' || isStopped) return;
-        const timer = setTimeout(() => {
-          timers.delete(timer);
-          send(due);
-        }, AUTHOR_DELAY * (1 + Math.random()));
+        const timer = setTimeout(
+          () => {
+            timers.delete(timer);
+            send(due);
+          },
+          AUTHOR_DELAY * (1 + Math.random()),
+        );
         timers.add(timer);
       }
 

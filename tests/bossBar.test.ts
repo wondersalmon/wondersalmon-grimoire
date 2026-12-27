@@ -67,7 +67,10 @@ describe('босс-бар', () => {
       ...patch,
     });
     const say = (current: number, patch = {}) => describeHealth(reading(current, patch) as never);
-    expect(say(63, { canSeeNumbers: true })).toEqual({ 'aria-valuenow': 32, 'aria-valuetext': '63 из 200' });
+    expect(say(63, { canSeeNumbers: true })).toEqual({
+      'aria-valuenow': 32,
+      'aria-valuetext': '63 из 200',
+    });
     expect(say(63)).toEqual({ 'aria-valuenow': 25, 'aria-valuetext': 'тяжело ранен' });
     expect(say(63, { stateLabel: 'Ранен' })['aria-valuetext']).toBe('Ранен');
     const words = [200, 150, 40, 0].map((current) => say(current)['aria-valuetext']);

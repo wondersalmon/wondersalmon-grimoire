@@ -98,7 +98,9 @@ export const squad: Feature = {
         if (!formula) return undefined;
         try {
           const total = api.dice.parseAndRoll(formula)?.total;
-          return typeof total === 'number' && Number.isFinite(total) ? Math.max(1, Math.round(total)) : undefined;
+          return typeof total === 'number' && Number.isFinite(total)
+            ? Math.max(1, Math.round(total))
+            : undefined;
         } catch {
           // Формулу в листе пишет человек. Не разобрали — остаются хиты из листа.
           return undefined;
@@ -154,7 +156,9 @@ export const squad: Feature = {
             }),
           ),
         );
-        const placed = results.flatMap((it) => (it.status === 'fulfilled' ? it.value.creatureId : []));
+        const placed = results.flatMap((it) =>
+          it.status === 'fulfilled' ? it.value.creatureId : [],
+        );
         const failure = results.find((it) => it.status === 'rejected');
         const summary = `Поставлено ${placed.length} из ${count}`;
         if (failure) reportFailure(api, summary, failure.reason);
@@ -169,7 +173,10 @@ export const squad: Feature = {
         if (stopping.signal.aborted || creatureIds.length === 0) return;
         const left = await joinCombat(api, creatureIds, stopping.signal);
         if (left > 0) {
-          api.notifications.warning('Не весь отряд в бою', `Без инициативы: ${left} из ${creatureIds.length}`);
+          api.notifications.warning(
+            'Не весь отряд в бою',
+            `Без инициативы: ${left} из ${creatureIds.length}`,
+          );
         }
       }
 
@@ -283,7 +290,9 @@ export const squad: Feature = {
               if (!isFighting) return;
               joining = joining
                 .then(() => join(placed))
-                .catch((error: unknown) => reportFailure(api, 'Отряд на карте, но в бой не попал', error));
+                .catch((error: unknown) =>
+                  reportFailure(api, 'Отряд на карте, но в бой не попал', error),
+                );
             })
             .catch((error: unknown) => reportFailure(api, 'Не удалось поставить отряд', error));
         }

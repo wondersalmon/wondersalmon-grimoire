@@ -32,7 +32,8 @@ function findSectionProblems({ title, body }) {
   const groups = [];
   let items = 0;
   const closeGroup = () => {
-    if (groups.length > 0 && items === 0) problems.push(`«${title}»: в «${groups.at(-1)}» нет пунктов`);
+    if (groups.length > 0 && items === 0)
+      problems.push(`«${title}»: в «${groups.at(-1)}» нет пунктов`);
   };
   for (const line of body.split('\n')) {
     if (line.trim() === '') continue;
@@ -92,7 +93,9 @@ export function closeUnreleased(text, version) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const problems = findProblems(await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8'));
+  const problems = findProblems(
+    await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8'),
+  );
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) process.exitCode = 1;
   else console.log('CHANGELOG.md: всё по правилам');

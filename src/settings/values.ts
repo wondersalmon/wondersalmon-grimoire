@@ -9,10 +9,9 @@ import type { SettingValues } from '../sections';
 export function useSettingValues(api: ModuleApi) {
   const { settings } = api;
   const keys = settings.list().map(({ key }) => key);
-  const values = reactive(Object.fromEntries(keys.map((key) => [key, settings.get(key)]))) as Record<
-    string,
-    SettingValue | undefined
-  >;
+  const values = reactive(
+    Object.fromEntries(keys.map((key) => [key, settings.get(key)])),
+  ) as Record<string, SettingValue | undefined>;
   const unsubscribers = keys.map((key) => settings.onChange(key, (value) => (values[key] = value)));
   onUnmounted(() => runCleanups(unsubscribers));
 

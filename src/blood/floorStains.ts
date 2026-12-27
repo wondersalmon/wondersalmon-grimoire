@@ -88,8 +88,7 @@ export function createFloorStains(
     return [...saved.filter(({ seed }) => !own.has(seed)), ...added];
   }
 
-  const read = (sceneId: string, floorId: string) =>
-    readAll(sceneId, floorId).slice(-MAX_STAINS);
+  const read = (sceneId: string, floorId: string) => readAll(sceneId, floorId).slice(-MAX_STAINS);
 
   /** Записывает пятна этажа целиком. */
   async function send(sceneId: string, floorId: string, stains: Stain[]): Promise<void> {
@@ -182,7 +181,11 @@ export function createFloorStains(
         // на том же месте тоже отсеется: его пятно легло бы ровно поверх прежнего.
         const fresh = added.filter(({ seed }) => !seeds.has(seed));
         if (fresh.length > 0) {
-          await write(sceneId, floorId, fresh.map((stain) => [stain.seed, stain]));
+          await write(
+            sceneId,
+            floorId,
+            fresh.map((stain) => [stain.seed, stain]),
+          );
         }
       });
     },
@@ -195,7 +198,14 @@ export function createFloorStains(
           const stains = readAll(sceneId, id);
           // Пятна опоздавшей записи ещё не видны, но придут.
           if (stains.length === 0 && !overdue.has(`${sceneId}/${id}`)) continue;
-          if (!(await write(sceneId, id, stains.map(({ seed }) => [seed, null])))) isDone = false;
+          if (
+            !(await write(
+              sceneId,
+              id,
+              stains.map(({ seed }) => [seed, null]),
+            ))
+          )
+            isDone = false;
         }
         return isDone;
       });

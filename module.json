@@ -10,7 +10,20 @@
   "language": "ru",
   "compatibility": { "minimum": "1.0.137" },
   "apiVersion": 2,
-  "permissions": ["canvas", "scene-write", "context-menu", "token-write", "creature-write", "combat-write", "journal-write", "keybindings", "notifications", "settings", "modals", "socket"],
+  "permissions": [
+    "canvas",
+    "scene-write",
+    "context-menu",
+    "token-write",
+    "creature-write",
+    "combat-write",
+    "journal-write",
+    "keybindings",
+    "notifications",
+    "settings",
+    "modals",
+    "socket"
+  ],
   "settings": [
     {
       "key": "group-everyone",

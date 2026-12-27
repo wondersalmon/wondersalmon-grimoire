@@ -43,8 +43,7 @@ interface Track {
   lostAt: Clock | null;
 }
 
-const isSamePlace = (a: Place, b: Place) =>
-  a.x === b.x && a.y === b.y && a.floorId === b.floorId;
+const isSamePlace = (a: Place, b: Place) => a.x === b.x && a.y === b.y && a.floorId === b.floorId;
 
 function isExpired(lostAt: Clock, now: Clock): boolean {
   if (!lostAt.fight) return now.time - lostAt.time >= LIFETIME_MS;

@@ -146,8 +146,7 @@ function finishRenaming({ target, name }: Boss): void {
         :style="{
           width: fillWidth(boss.reading.resource.current, 0, boss.reading.resource.max),
           backgroundImage: fill.value,
-          backgroundColor:
-            color.value ?? boss.reading.resource.color ?? 'var(--ui-error, #dc2626)',
+          backgroundColor: color.value ?? boss.reading.resource.color ?? 'var(--ui-error, #dc2626)',
         }"
       />
       <span v-if="boss.reading.canSeeNumbers" class="qol-boss__numbers">
@@ -367,7 +366,8 @@ function finishRenaming({ target, name }: Boss): void {
 }
 
 /* Цвета темы на своей подложке или прямо на карте могут потеряться, поэтому текст всегда белый. */
-:is(.qol-boss--bare, .qol-boss--metal, .qol-boss--wood) :is(.qol-boss__name, .qol-boss__note, .qol-boss__state, .qol-boss__hint, .qol-button) {
+:is(.qol-boss--bare, .qol-boss--metal, .qol-boss--wood)
+  :is(.qol-boss__name, .qol-boss__note, .qol-boss__state, .qol-boss__hint, .qol-button) {
   color: #fff;
   text-shadow:
     0 1px 3px #000,

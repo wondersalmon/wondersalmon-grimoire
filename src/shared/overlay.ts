@@ -1,10 +1,4 @@
-import {
-  type Component,
-  defineComponent,
-  h,
-  onErrorCaptured,
-  shallowRef,
-} from 'vue';
+import { type Component, defineComponent, h, onErrorCaptured, shallowRef } from 'vue';
 
 import './overlay.css';
 import { LOG_TAG } from './report';

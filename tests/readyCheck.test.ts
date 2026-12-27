@@ -8,11 +8,7 @@ import { readyCheck } from '../src/ready-check';
 import { type BreakRoom, createBreakRoom } from '../src/ready-check/breakRoom';
 import BreakPanel from '../src/ready-check/BreakPanel.vue';
 import { readState } from '../src/ready-check/protocol';
-import {
-  createWorldPause,
-  LATE_TIMEOUT,
-  PAUSE_TIMEOUT,
-} from '../src/ready-check/worldPause';
+import { createWorldPause, LATE_TIMEOUT, PAUSE_TIMEOUT } from '../src/ready-check/worldPause';
 import type { WorldEntity } from '../src/shared/vttg';
 import { createApi } from './fakeApi';
 
@@ -203,7 +199,9 @@ describe('перерыв', () => {
     expect(bard.room.current.value).toBeNull();
     const state = { id: 'x', revision: 1, elapsed: 0, remaining: null, people: [] };
     expect(readState(state)).toEqual(state);
-    expect(readState({ ...state, people: [{ userId: 'a', name: 'А', status: 'спит' }] })).toBeNull();
+    expect(
+      readState({ ...state, people: [{ userId: 'a', name: 'А', status: 'спит' }] }),
+    ).toBeNull();
   });
 });
 
@@ -407,7 +405,15 @@ describe('пауза мира, когда сервер отвечает не с�
     });
     const { api, notices } = createApi();
     const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-    return { api, notices, store, button, pass, clicks: () => clicks, pause: createWorldPause(api) };
+    return {
+      api,
+      notices,
+      store,
+      button,
+      pass,
+      clicks: () => clicks,
+      pause: createWorldPause(api),
+    };
   }
   afterEach(() => void (document.body.innerHTML = ''));
 
@@ -556,7 +562,13 @@ describe('панель перерыва', () => {
     }
     const foreign = ['https://evil.example/a.png', '//evil.example/a.png', '/\\evil.example/a'];
     // Табуляцию и перевод строки браузер из адреса выбрасывает.
-    const sly = ['/\t/evil.example/a.png', '\t//evil.example/a.png', '\t/evil.example', '/\n/evil.example/a', '/\r/evil.example/a'];
+    const sly = [
+      '/\t/evil.example/a.png',
+      '\t//evil.example/a.png',
+      '\t/evil.example',
+      '/\n/evil.example/a',
+      '/\r/evil.example/a',
+    ];
     for (const url of [...foreign, ...sly, 'data:image/png,a', '']) {
       expect(read(url), JSON.stringify(url)).toBeUndefined();
     }

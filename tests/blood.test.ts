@@ -132,7 +132,10 @@ describe('пятна крови', () => {
   });
 
   it('игрок видит пятна, но сам не записывает и кнопки не имеет', async () => {
-    const { api, slots, displays, decorations, openFloor } = createApi({}, { isGM: false, moduleId: MODULE_ID });
+    const { api, slots, displays, decorations, openFloor } = createApi(
+      {},
+      { isGM: false, moduleId: MODULE_ID },
+    );
     const stop = blood.start(api) as () => void;
     cleanup = stop;
     const floor = openFloor('blood');
@@ -155,13 +158,18 @@ describe('пятна крови', () => {
   it('кнопка мастера убирает их со всех этажей и не трогает другие данные', async () => {
     const { floor, floors, setHits, slots, stains } = setup();
     const stain = { seed: 'a', x: 1, y: 2, radius: 30, kind: 'ooze' };
-    floors.set('roof', { id: 'roof', moduleData: { 'wondersalmon-grimoire': { blood: [stain], note: 1 } } });
+    floors.set('roof', {
+      id: 'roof',
+      moduleData: { 'wondersalmon-grimoire': { blood: [stain], note: 1 } },
+    });
     await setHits(4);
     const button = mount(slots.get(SLOT) as Component);
     await button.find('button').trigger('click');
     await flushPromises();
     expect([floor.visible().length, stains().length, stains('roof').length]).toEqual([0, 0, 0]);
-    expect(floors.get('roof')!.moduleData).toEqual({ 'wondersalmon-grimoire': { blood: [], note: 1 } });
+    expect(floors.get('roof')!.moduleData).toEqual({
+      'wondersalmon-grimoire': { blood: [], note: 1 },
+    });
 
     await setHits(3);
     expect(floor.visible()).toHaveLength(1);
@@ -229,7 +237,9 @@ describe('пятна крови', () => {
   it('стёртое другим мастером не возвращается', async () => {
     const { api, floor, setHits, stains } = setup();
     await setHits(4);
-    await api.scene.floors.update('scene', 'base', { moduleData: { 'wondersalmon-grimoire': { blood: [] } } });
+    await api.scene.floors.update('scene', 'base', {
+      moduleData: { 'wondersalmon-grimoire': { blood: [] } },
+    });
     expect(floor.visible()).toHaveLength(0);
     await setHits(3);
     expect(stains()).toHaveLength(1);

@@ -7,9 +7,7 @@ type OnStop = (cleanup: () => void) => void;
  * Запускает функцию модуля так, чтобы она всегда убирала за собой: `setup`
  * складывает действия уборки, а сбой посреди запуска снимает уже сделанное.
  */
-export function withCleanups(
-  setup: (onStop: OnStop) => void,
-): () => void {
+export function withCleanups(setup: (onStop: OnStop) => void): () => void {
   const cleanups: Array<() => void> = [];
   const stop = () => runCleanups(cleanups.splice(0).reverse());
 

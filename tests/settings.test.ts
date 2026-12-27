@@ -10,9 +10,9 @@ import { openSettings } from '../src/settings/opener';
 import type { SettingDefinition, SettingValue } from '../src/shared/vttg';
 import { createApi } from './fakeApi';
 
-const { settings: declared } = JSON.parse(
-  readFileSync('module.json', 'utf8'),
-) as { settings: Array<SettingDefinition & { default: SettingValue }> };
+const { settings: declared } = JSON.parse(readFileSync('module.json', 'utf8')) as {
+  settings: Array<SettingDefinition & { default: SettingValue }>;
+};
 
 const stops: Array<() => void> = [];
 let form: VueWrapper;
@@ -23,7 +23,10 @@ afterEach(() => {
 });
 
 async function open(changed: Record<string, SettingValue> = {}) {
-  const settings = { ...Object.fromEntries(declared.map((it) => [it.key, it.default])), ...changed };
+  const settings = {
+    ...Object.fromEntries(declared.map((it) => [it.key, it.default])),
+    ...changed,
+  };
   const fake = createApi(settings);
   fake.definitions.push(...declared);
   stops.push(showSettings(fake.api, sections));
@@ -96,7 +99,10 @@ describe('окно «Гримуар мастера»', () => {
 
     await group.setValue(true);
     await flushPromises();
-    expect([toggle('Титр').element.checked, toggle('Голосование').element.checked]).toEqual([true, false]);
+    expect([toggle('Титр').element.checked, toggle('Голосование').element.checked]).toEqual([
+      true,
+      false,
+    ]);
 
     refuse();
     await group.setValue(false);
@@ -109,8 +115,11 @@ describe('окно «Гримуар мастера»', () => {
     expect(form.findAll('select')).toHaveLength(0);
     await press('Настроить: Титр');
     // Повтор «Титр:» нужен только плоскому списку VTTG.
-    expect(form.findAll('.qol-feature__fields label').map((it) => it.element.firstChild?.textContent?.trim()))
-      .toEqual(['Шрифт', 'Размер', 'Цвет', 'Фон', 'Сколько показывать']);
+    expect(
+      form
+        .findAll('.qol-feature__fields label')
+        .map((it) => it.element.firstChild?.textContent?.trim()),
+    ).toEqual(['Шрифт', 'Размер', 'Цвет', 'Фон', 'Сколько показывать']);
     const size = form.findAll<HTMLSelectElement>('select')[1]!;
     expect(size.element.value).toBe('large');
     await size.setValue('small');
@@ -159,7 +168,8 @@ describe('окно «Гримуар мастера»', () => {
     await open();
     for (const [index] of sections.entries()) {
       await form.findAll('[role="tab"]')[index]!.trigger('click');
-      for (const button of form.findAll('button[aria-expanded="false"]')) await button.trigger('click');
+      for (const button of form.findAll('button[aria-expanded="false"]'))
+        await button.trigger('click');
       const hints = form.findAll('.qol-feature__hint').map((it) => it.element.textContent ?? '');
       expect(hints.length).toBeGreaterThan(0);
       expect(hints.join()).not.toMatch(/[\u200B-\u200F\u2060\uFEFF]/);

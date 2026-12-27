@@ -172,7 +172,8 @@ export const chatToJournal: Feature = {
         const title = toPageTitle(message);
         const known = findUnseen(title);
         const count = countLine(known?.content ?? findPage(findNote(), title)?.content, line);
-        const isKnown = count >= (unsureIds.get(message.id) ?? (savedIds.has(message.id) ? 1 : Infinity));
+        const isKnown =
+          count >= (unsureIds.get(message.id) ?? (savedIds.has(message.id) ? 1 : Infinity));
         const isResent = isKnown && known?.isSure === false;
         if (isKnown && !isResent) {
           savedIds.add(message.id);
@@ -200,7 +201,10 @@ export const chatToJournal: Feature = {
         if (isSeen) unseen.delete(title);
         watchUnseen();
         // Сервер промолчал, но записать мог: тогда строка уже на столе.
-        if (!outcome.ok && !(isSeen && countLine(findPage(getNote(), title)?.content, line) >= wanted)) {
+        if (
+          !outcome.ok &&
+          !(isSeen && countLine(findPage(getNote(), title)?.content, line) >= wanted)
+        ) {
           api.notifications.warning(
             'Неизвестно, сохранилось ли сообщение',
             `Сервер не ответил. Проверьте запись «${NOTE_TITLE}»`,

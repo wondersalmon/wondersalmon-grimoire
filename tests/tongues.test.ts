@@ -40,8 +40,7 @@ function setup({ isGM = false, settings = {} as Record<string, SettingValue>, ow
     { id: 'goblin', name: 'Гоблин', entityType: 'actor', ownerIds: [] },
   );
   stop = startTongues(fake.api);
-  const speak = (language: string) =>
-    fake.commands.get('язык')!.run({ argumentsText: language });
+  const speak = (language: string) => fake.commands.get('язык')!.run({ argumentsText: language });
   const send = (message: OutgoingMessage) => fake.emit('preSend:chat', message)[0];
   return { ...fake, speak, send };
 }
@@ -65,7 +64,9 @@ describe('руны вместо речи', () => {
   });
 
   it('повтор в речи не виден в рунах', () => {
-    const words = garble('мельница '.repeat(40)).split(/[ ,.]+/).filter(({ length }) => length > 4);
+    const words = garble('мельница '.repeat(40))
+      .split(/[ ,.]+/)
+      .filter(({ length }) => length > 4);
     expect(new Set(words).size).toBe(words.length);
   });
 
@@ -84,7 +85,9 @@ describe('руны вместо речи', () => {
   });
 
   it('не пропускает настоящий текст через разметку', () => {
-    expect(garble('<p title="Мельница">Иди <b>туда</b></p><img alt="Мельница">')).toMatch(RUNES_ONLY);
+    expect(garble('<p title="Мельница">Иди <b>туда</b></p><img alt="Мельница">')).toMatch(
+      RUNES_ONLY,
+    );
     expect(garble('<img alt="Мельница">')).toBe('…');
     expect(garble('?!')).toBe('…');
     expect(garble('Там 🔥👨‍👩‍👧❤️!')).toMatch(RUNES_ONLY);
@@ -93,7 +96,9 @@ describe('руны вместо речи', () => {
 
 /** Всё, что написано в открытом списке языков. */
 const listOptions = (): string[] =>
-  [...document.querySelectorAll('.qol-tongues-list__scroll > *')].map((it) => it.textContent.trim());
+  [...document.querySelectorAll('.qol-tongues-list__scroll > *')].map((it) =>
+    it.textContent.trim(),
+  );
 
 describe('выбор языка у поля чата', () => {
   const languages = (count: number) =>
@@ -126,7 +131,14 @@ describe('выбор языка у поля чата', () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(24);
     const field = document.body.appendChild(document.createElement('div'));
     field.className = 'chat-input-root';
-    const props = { languages: languages(3), hint: null, selectedId: 'id-1', recentIds: [], onOpen() {}, onPick() {} };
+    const props = {
+      languages: languages(3),
+      hint: null,
+      selectedId: 'id-1',
+      recentIds: [],
+      onOpen() {},
+      onPick() {},
+    };
     const picker = mount(LanguagePicker, { attachTo: field, props });
     const margin = async () => {
       await nextTick();
@@ -168,9 +180,14 @@ describe('выбор языка у поля чата', () => {
       await press(label);
       await toggle.trigger('click');
     }
-    expect(listOptions().slice(0, 6)).toEqual(
-      ['Обычная речь', 'Недавние', 'Язык 4', 'Язык 3', 'Язык 2', 'Все'],
-    );
+    expect(listOptions().slice(0, 6)).toEqual([
+      'Обычная речь',
+      'Недавние',
+      'Язык 4',
+      'Язык 3',
+      'Язык 2',
+      'Все',
+    ]);
     await type('нет такого');
     expect(listOptions()).toEqual(['Такого языка нет']);
     const input = await type('ЯЗЫК 11');
@@ -212,7 +229,9 @@ describe('языки', () => {
     const sent = send(typed('У мельницы')) as OutgoingMessage;
     expect(sent.content).toBe('У мельницы <em><em><em>Эльфийский</em></em></em>');
     expect(sent.restrictedContent!.userIds.sort()).toEqual(['friend', USER_ID]);
-    expect(sent.restrictedContent!.fallbackContent).toMatch(/ <em><em><em>Незнакомый язык<\/em><\/em><\/em>$/);
+    expect(sent.restrictedContent!.fallbackContent).toMatch(
+      / <em><em><em>Незнакомый язык<\/em><\/em><\/em>$/,
+    );
     expect(sent.restrictedContent!.fallbackContent).not.toMatch(/мельниц|Эльф/i);
   });
 
@@ -328,7 +347,10 @@ describe('языки', () => {
     const picker = mount(slots.get('chat:composer-actions')!, { attachTo: document.body });
     const options = () => listOptions();
     await picker.get('.qol-tongues__toggle').trigger('click');
-    expect(options()).toEqual(['Обычная речь', 'Щёлкните по токену персонажа, за которого говорите']);
+    expect(options()).toEqual([
+      'Обычная речь',
+      'Щёлкните по токену персонажа, за которого говорите',
+    ]);
     expect(speak('эльф')).toMatch(/^Щёлкните/);
     emit('render:actor-sheet', 'ranger');
     await nextTick();
@@ -392,13 +414,16 @@ describe('языки', () => {
     ['функцию выключили', { tongues: false }, 1],
     ['выключили весь подраздел', { 'group-chat': false, tongues: true }, 1],
     ['участник вышел из мира', { 'group-chat': true, tongues: true }, 0],
-  ])('предупреждает о выбранном языке, только если функцию выключил мастер: %s', (_, settings, count) => {
-    const { speak, notices } = setup({ settings });
-    speak('эльф');
-    stop();
-    const warnings = notices.filter((text) => String(text).includes('Дальше — обычная речь'));
-    expect(warnings).toHaveLength(count);
-  });
+  ])(
+    'предупреждает о выбранном языке, только если функцию выключил мастер: %s',
+    (_, settings, count) => {
+      const { speak, notices } = setup({ settings });
+      speak('эльф');
+      stop();
+      const warnings = notices.filter((text) => String(text).includes('Дальше — обычная речь'));
+      expect(warnings).toHaveLength(count);
+    },
+  );
 
   it('предупреждает и того, чей язык сбросился, а сообщения он ещё не отправил', () => {
     const { speak, emit, notices } = setup({ isGM: true, settings: { tongues: false } });

@@ -114,7 +114,9 @@ async function save(): Promise<void> {
           <option value="all">Всем</option>
         </select>
       </label>
-      <button type="submit" class="qol-button qol-button--main" :disabled="!canSave">Напомнить</button>
+      <button type="submit" class="qol-button qol-button--main" :disabled="!canSave">
+        Напомнить
+      </button>
     </form>
   </div>
 </template>

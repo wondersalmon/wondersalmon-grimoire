@@ -9,7 +9,11 @@ function createTable({ combat = null, refuse = () => false } = {}) {
   const checks = [];
   const say = (id, authorId, type = 'text') => {
     world.lastEvent += 1;
-    world.events.push({ id: world.lastEvent, name: 'chat:message', args: [{ id, authorId, type }] });
+    world.events.push({
+      id: world.lastEvent,
+      name: 'chat:message',
+      args: [{ id, authorId, type }],
+    });
   };
   const actions = {
     'creatures.create': ({ name }) => (world.actors.push({ id: 'rat', name }), { id: 'rat' }),
@@ -21,7 +25,12 @@ function createTable({ combat = null, refuse = () => false } = {}) {
     'scene.getAllActors': () => world.actors,
   };
   const user = (id) => ({
-    state: async () => ({ user: { id }, combat: world.combat, scene: { id: 'home' }, lastEvent: world.lastEvent }),
+    state: async () => ({
+      user: { id },
+      combat: world.combat,
+      scene: { id: 'home' },
+      lastEvent: world.lastEvent,
+    }),
     call: async (name, ...args) => {
       calls.push([name, ...args]);
       return actions[name]?.(...args);
@@ -65,7 +74,11 @@ describe('уборка живых сценариев', () => {
     });
     await expect(withTable(table, async () => {})).rejects.toThrow('Стол не готов');
     expect(world.combat).toBe(foreign);
-    expect([called('combat.end'), called('chat.deleteMessage'), world.actors]).toEqual([[], [], []]);
+    expect([called('combat.end'), called('chat.deleteMessage'), world.actors]).toEqual([
+      [],
+      [],
+      [],
+    ]);
   });
 
   it('после сбоя сценария убирает его бой, сообщения и участников', async () => {

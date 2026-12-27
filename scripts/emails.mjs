@@ -9,10 +9,14 @@ const git = (...args) =>
 
 /** Адреса, за которыми нет ящика человека. Адресом support подписывается Dependabot. */
 const isMasked = (email) =>
-  /@users\.noreply\.github\.com$|^noreply@(github|anthropic)\.com$|^support@github\.com$|@example\.(com|org)$|^git@/i.test(email);
+  /@users\.noreply\.github\.com$|^noreply@(github|anthropic)\.com$|^support@github\.com$|@example\.(com|org)$|^git@/i.test(
+    email,
+  );
 
 export const findEmails = (text) =>
-  (text.match(/[\w.+-]+@[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z]{2,}\b/gi) ?? []).filter((it) => !isMasked(it));
+  (text.match(/[\w.+-]+@[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z]{2,}\b/gi) ?? []).filter(
+    (it) => !isMasked(it),
+  );
 
 /** В журнале CI адрес тоже виден, поэтому целиком не печатаем. */
 export const hide = (email) => email.replace(/^(.).*@.*$/, '$1…@…');
@@ -24,8 +28,14 @@ function checkIdentity() {
 }
 
 function checkHistory() {
-  const commits = git('log', '--all', '--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e').split('\x1e');
-  const tags = git('for-each-ref', 'refs/tags', '--format=%(refname:short)%1f%(taggername)%1f%(taggeremail)%1f%(contents)%1e').split('\x1e');
+  const commits = git('log', '--all', '--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e').split(
+    '\x1e',
+  );
+  const tags = git(
+    'for-each-ref',
+    'refs/tags',
+    '--format=%(refname:short)%1f%(taggername)%1f%(taggeremail)%1f%(contents)%1e',
+  ).split('\x1e');
   return [...commits, ...tags].flatMap((record) => {
     const [name, ...fields] = record.trim().split('\x1f');
     return findEmails(fields.join('\n')).map((email) => `${name.slice(0, 12)}: ${hide(email)}`);
@@ -39,7 +49,10 @@ const FILES = ['--', '.', ':(exclude)package-lock.json'];
 /** Почта в добавленных строках, вместе с путями файлов. */
 export const findInPatch = (patch, name) => {
   // Файл в UTF-16, например из `>` старой PowerShell, git отдаёт с нулями между буквами.
-  const added = patch.replaceAll('\0', '').split('\n').flatMap((line) => (line.startsWith('+') ? [line.slice(1)] : []));
+  const added = patch
+    .replaceAll('\0', '')
+    .split('\n')
+    .flatMap((line) => (line.startsWith('+') ? [line.slice(1)] : []));
   return findEmails(added.join('\n')).map((email) => `${name}: ${hide(email)}`);
 };
 
@@ -57,11 +70,19 @@ function checkStaged() {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   process.chdir(git('rev-parse', '--show-toplevel').trim());
   const isCommit = process.argv[2] === 'commit';
-  const found = [...new Set(isCommit ? [...checkIdentity(), ...checkStaged()] : [...checkHistory(), ...checkContents(), ...checkStaged()])];
+  const found = [
+    ...new Set(
+      isCommit
+        ? [...checkIdentity(), ...checkStaged()]
+        : [...checkHistory(), ...checkContents(), ...checkStaged()],
+    ),
+  ];
   if (found.length > 0) {
     console.error(`Настоящая почта вместо скрытой:\n${found.join('\n')}`);
     console.error('Удалить адрес новым коммитом мало: он останется в истории.');
-    console.error('Скрытый адрес: https://github.com/settings/emails, затем git config user.email <адрес>');
+    console.error(
+      'Скрытый адрес: https://github.com/settings/emails, затем git config user.email <адрес>',
+    );
     process.exitCode = 1;
   } else if (!isCommit) console.log('Почты в коммитах, их содержимом и метках нет');
 }

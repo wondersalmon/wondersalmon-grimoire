@@ -92,15 +92,29 @@ function onType(choice: SquadChoice, event: Event): void {
         >
           В бой
         </button>
-        <button type="button" class="qol-button" title="Отменить" aria-label="Отменить" @click="onCancel">
+        <button
+          type="button"
+          class="qol-button"
+          title="Отменить"
+          aria-label="Отменить"
+          @click="onCancel"
+        >
           <AppIcon name="close" />
         </button>
       </div>
       <div class="qol-muted qol-squad__note">
-        Щёлкните по карте или нажмите Enter. Стрелки двигают прицел, Esc отменяет<template v-if="hitPointsNote"> · {{ hitPointsNote }}</template>
+        Щёлкните по карте или нажмите Enter. Стрелки двигают прицел, Esc отменяет<template
+          v-if="hitPointsNote"
+        >
+          · {{ hitPointsNote }}</template
+        >
       </div>
       <!-- Пока мышь не на карте, места не считаны. -->
-      <div v-if="fitting.value !== null && fitting.value < choice.count" class="qol-squad__note" role="status">
+      <div
+        v-if="fitting.value !== null && fitting.value < choice.count"
+        class="qol-squad__note"
+        role="status"
+      >
         Поместится {{ fitting.value }} из {{ choice.count }}
       </div>
     </div>

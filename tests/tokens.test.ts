@@ -207,20 +207,23 @@ describe('прикрепление', () => {
     return [to![0]! - from![0]!, to![1]! - from![1]!];
   };
 
-  it.each([false, true])('собранный без носителя едет за ним с нового места, отставание %s', async (lag) => {
-    const fake = setup([attach, gather], true, lag);
-    fake.openFloor('gather-grid');
-    fake.add('boat', 100);
-    fake.add('crew', 150);
-    fake.select('crew');
-    await fake.menu.get('attach')!.onSelect(fake.context('boat'));
+  it.each([false, true])(
+    'собранный без носителя едет за ним с нового места, отставание %s',
+    async (lag) => {
+      const fake = setup([attach, gather], true, lag);
+      fake.openFloor('gather-grid');
+      fake.add('boat', 100);
+      fake.add('crew', 150);
+      fake.select('crew');
+      await fake.menu.get('attach')!.onSelect(fake.context('boat'));
 
-    await gatherAt(fake, ['crew'], 525, 25);
-    expect(fake.where('crew')).toEqual([500, 0]);
-    await fake.walk('boat', 200);
-    await settle();
-    expect(fake.where('crew')).toEqual([600, 0]);
-  });
+      await gatherAt(fake, ['crew'], 525, 25);
+      expect(fake.where('crew')).toEqual([500, 0]);
+      await fake.walk('boat', 200);
+      await settle();
+      expect(fake.where('crew')).toEqual([600, 0]);
+    },
+  );
 
   it('едет за носителем, даже если перед этим их только что собрали', async () => {
     const fake = setup([attach, gather], true, true);
@@ -277,7 +280,9 @@ describe('прикрепление', () => {
     fake.select('a', 'b', 'c');
     const { set } = fake.api.moduleData;
     fake.api.moduleData.set = (target, ...rest) =>
-      JSON.stringify(target).includes('"b"') ? Promise.reject(new Error('Нет связи')) : set(target, ...rest);
+      JSON.stringify(target).includes('"b"')
+        ? Promise.reject(new Error('Нет связи'))
+        : set(target, ...rest);
     await fake.menu.get('attach')!.onSelect(fake.context('horse'));
     const isLinked = (id: string) => fake.menu.get('detach')!.isVisible!(fake.context(id));
     expect(['a', 'b', 'c'].map(isLinked)).toEqual([true, false, true]);

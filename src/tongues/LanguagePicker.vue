@@ -54,7 +54,9 @@ const groups = computed(() => {
     { title: 'Все', languages },
   ];
 });
-const isNothingFound = computed(() => needle.value !== '' && groups.value[0]!.languages.length === 0);
+const isNothingFound = computed(
+  () => needle.value !== '' && groups.value[0]!.languages.length === 0,
+);
 
 /** Разметку приложения модулям не обещают: без поля всё остаётся рядом с кнопкой. */
 const findField = () => findChatField(root.value);
@@ -80,7 +82,8 @@ function placeBadge(): void {
   const editor = findEditor();
   const anchor = root.value?.getBoundingClientRect();
   if (!field || !editor || !anchor) return;
-  const start = editor.getBoundingClientRect().left + parseFloat(getComputedStyle(editor).paddingLeft || '0');
+  const start =
+    editor.getBoundingClientRect().left + parseFloat(getComputedStyle(editor).paddingLeft || '0');
   badgeStyle.value = {
     top: `${field.top - GAP - excess - anchor.top}px`,
     right: 'auto',
@@ -158,7 +161,8 @@ function onEscape(event: KeyboardEvent): void {
 }
 
 function onPointerDown({ target }: Event): void {
-  const isInside = target instanceof Node && (list.value?.contains(target) || root.value?.contains(target));
+  const isInside =
+    target instanceof Node && (list.value?.contains(target) || root.value?.contains(target));
   if (!isInside) close();
 }
 

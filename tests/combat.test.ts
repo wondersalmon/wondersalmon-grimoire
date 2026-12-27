@@ -48,7 +48,10 @@ const health = (id: string, current: number) => ({
 });
 
 const place = (id: string, x = 0) =>
-  [{ sceneId: 'scene', tokenId: `token-${id}` }, { x, y: 0, actorId: id }] as const;
+  [
+    { sceneId: 'scene', tokenId: `token-${id}` },
+    { x, y: 0, actorId: id },
+  ] as const;
 
 let stop = () => {};
 afterEach(() => stop());
@@ -112,7 +115,11 @@ describe('твой ход', () => {
     change('turn-ring-width', 'thick');
     await nextTick();
     expect(drawn[0]!.strokeLook).toEqual({ color: '#ff8a70', width: 8 });
-    for (const [shape, strokes] of [['double', 2], ['glow', 3], ['square', 1]] as const) {
+    for (const [shape, strokes] of [
+      ['double', 2],
+      ['glow', 3],
+      ['square', 1],
+    ] as const) {
       change('turn-ring-shape', shape);
       await nextTick();
       expect(drawn[0]!.strokes).toBe(strokes);
@@ -306,13 +313,19 @@ describe('путь за ход', () => {
       return labels[0]!.visible ? labels[0]!.text : null;
     };
     fake.setEncounter(encounter(0));
-    expect([go(4, 0), go(6, 9000), go(4, 9000), go(0, 9000)]).toEqual(
-      ['20 фт', '30 фт', '40 фт', '60 фт'],
-    );
+    expect([go(4, 0), go(6, 9000), go(4, 9000), go(0, 9000)]).toEqual([
+      '20 фт',
+      '30 фт',
+      '40 фт',
+      '60 фт',
+    ]);
     // Промахнулся и отменил два раза подряд.
-    expect([go(2, 9000), go(3, 9000), go(2, 1000), go(0, 1000)]).toEqual(
-      ['70 фт', '75 фт', '70 фт', '60 фт'],
-    );
+    expect([go(2, 9000), go(3, 9000), go(2, 1000), go(0, 1000)]).toEqual([
+      '70 фт',
+      '75 фт',
+      '70 фт',
+      '60 фт',
+    ]);
     fake.setEncounter(encounter(1));
     fake.setEncounter(encounter(0, { round: 2 }));
     expect([go(5, 9000), go(0, 1000)]).toEqual(['25 фт', null]);
@@ -356,7 +369,9 @@ describe('клетки и подпись пути', () => {
   it('скорость берёт самую большую и переводит в клетки', () => {
     expect(readSpeed(mover({ walk: 30, fly: 60, units: 'ft' }), grid)).toBe(12);
     expect(readSpeed(mover({ walk: 9, units: 'm' }), grid)).toBeCloseTo(6);
-    expect(readSpeed(mover({ walk: 30, units: 'ft' }), { ...grid, units: 'm', scale: 1.5 })).toBeCloseTo(6);
+    expect(
+      readSpeed(mover({ walk: 30, units: 'ft' }), { ...grid, units: 'm', scale: 1.5 }),
+    ).toBeCloseTo(6);
   });
 
   it.each([
@@ -371,7 +386,13 @@ describe('клетки и подпись пути', () => {
   });
 
   const trace = (places: Array<{ x: number; y: number }>, size = 50, speed: number | null = 6) =>
-    tracePath(places.map((it) => ({ ...it, floorId: 'base' })), size, speed, grid, 'base');
+    tracePath(
+      places.map((it) => ({ ...it, floorId: 'base' })),
+      size,
+      speed,
+      grid,
+      'base',
+    );
 
   it('цвет клеток меняется посреди перехода и копится за весь ход', () => {
     const cells = trace(line(0, 4, 14));
@@ -390,9 +411,14 @@ describe('клетки и подпись пути', () => {
 
   it('большой токен занимает все свои клетки, без скорости цвета нет', () => {
     const cells = trace(line(0, 1), 100, null);
-    expect(cells.map(({ x, y }) => `${x / 50}:${y / 50}`).sort()).toEqual(
-      ['0:0', '0:1', '1:0', '1:1', '2:0', '2:1'],
-    );
+    expect(cells.map(({ x, y }) => `${x / 50}:${y / 50}`).sort()).toEqual([
+      '0:0',
+      '0:1',
+      '1:0',
+      '1:1',
+      '2:0',
+      '2:1',
+    ]);
     expect(cells.every(({ color }) => color === null)).toBe(true);
   });
 
@@ -400,7 +426,10 @@ describe('клетки и подпись пути', () => {
     const at = (x: number, floorId: string) => ({ x, y: 10, floorId });
     const places = [at(10, 'base'), at(60, 'base'), at(60, 'attic'), at(110, 'attic')];
     const cells = tracePath(places, 50, null, { ...grid, offsetX: 10, offsetY: 10 }, 'attic');
-    expect(cells.map(({ x, y }) => [x, y])).toEqual([[60, 10], [110, 10]]);
+    expect(cells.map(({ x, y }) => [x, y])).toEqual([
+      [60, 10],
+      [110, 10],
+    ]);
   });
 
   it.each([
@@ -419,7 +448,10 @@ describe('клетки и подпись пути', () => {
   });
 
   it('ровно на скорости ещё зелёный, диагональ — одна клетка', () => {
-    const cells = trace([{ x: 0, y: 0 }, { x: 300, y: 300 }]);
+    const cells = trace([
+      { x: 0, y: 0 },
+      { x: 300, y: 300 },
+    ]);
     expect(cells).toHaveLength(7);
     expect(new Set(cells.map(({ color }) => color))).toEqual(new Set([WITHIN_SPEED]));
   });
@@ -432,7 +464,11 @@ describe('выделенных в бой', () => {
     for (const id of ['hero', 'ogre', 'rat']) fake.addToken(...place(id));
     const press = () => fake.keys.get('b')!.handler();
     const select = (...ids: string[]) =>
-      fake.emit('token:selected', 'scene', ids.map((id) => `token-${id}`));
+      fake.emit(
+        'token:selected',
+        'scene',
+        ids.map((id) => `token-${id}`),
+      );
     return { ...fake, press, select };
   }
 
@@ -491,7 +527,12 @@ describe('выделенных в бой', () => {
     await flushPromises();
     setEncounter(encounter(-1, { entries: [entry('hero'), entry('copy')] }));
     expect(await joining).toBe(0);
-    expect(calls.map(([name]) => name)).toEqual(['combat.start', 'combat.add', 'combat.add', 'combat.roll']);
+    expect(calls.map(([name]) => name)).toEqual([
+      'combat.start',
+      'combat.add',
+      'combat.add',
+      'combat.roll',
+    ]);
   });
 
   it('говорит, если сервер не ответил, и потом пробует снова', async () => {

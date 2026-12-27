@@ -3,12 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AUTHOR_DELAY, reminder } from '../src/reminder';
-import {
-  isDue,
-  parseReminder,
-  type Reminder,
-  schedule,
-} from '../src/reminder/schedule';
+import { isDue, parseReminder, type Reminder, schedule } from '../src/reminder/schedule';
 import type { CombatEntry, Encounter } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
@@ -57,12 +52,21 @@ afterEach(() => {
 
 describe('срок', () => {
   it('считает раунды от текущего', () => {
-    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 2)).toEqual({ round: 5, lastRound: 5 });
+    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 2)).toEqual({
+      round: 5,
+      lastRound: 5,
+    });
   });
 
   it('ноль раундов — ближайший ход', () => {
-    expect(schedule({ round: 3 }, { actorId: 'rat' }, 'ogre', 0)).toEqual({ round: 3, lastRound: 4 });
-    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 0)).toEqual({ round: 4, lastRound: 4 });
+    expect(schedule({ round: 3 }, { actorId: 'rat' }, 'ogre', 0)).toEqual({
+      round: 3,
+      lastRound: 4,
+    });
+    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 0)).toEqual({
+      round: 4,
+      lastRound: 4,
+    });
   });
 
   it('до первого хода считает от первого раунда', () => {
@@ -153,8 +157,12 @@ describe('напоминание', () => {
   describe('у игрока', () => {
     const own = () => {
       const state = encounter(1);
-      return { ...state, entries: state.entries.map((it) =>
-        it.actorId === 'ogre' ? { ...it, ownerIds: [USER_ID] } : it) };
+      return {
+        ...state,
+        entries: state.entries.map((it) =>
+          it.actorId === 'ogre' ? { ...it, ownerIds: [USER_ID] } : it,
+        ),
+      };
     };
     const at = (index: number, round = 1) => ({ ...own(), currentTurnIndex: index, round });
 

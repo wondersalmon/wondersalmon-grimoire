@@ -151,7 +151,10 @@ export const blood: Feature = {
       async function clear(): Promise<void> {
         const scene = api.scene.getCurrentScene();
         if (!scene || (await floorStains.clear(scene.id))) return;
-        api.notifications.error('Пятна крови убраны не со всех этажей', 'Сервер не ответил или отказал. Попробуйте ещё раз');
+        api.notifications.error(
+          'Пятна крови убраны не со всех этажей',
+          'Сервер не ответил или отказал. Попробуйте ещё раз',
+        );
       }
 
       listen(api, onStop, 'floors:changed', repaint);
@@ -193,7 +196,8 @@ export const blood: Feature = {
       onStop(() => api.canvas.unregisterTokenDisplay('blood-health'));
 
       const label = 'Убрать пятна крови со сцены';
-      const render = () => h(ToolbarButton, { label, paths: DROPLET_OFF, onPress: () => void clear() });
+      const render = () =>
+        h(ToolbarButton, { label, paths: DROPLET_OFF, onPress: () => void clear() });
       onStop(addToToolbar(api, { id: 'blood', order: 10, component: { render } }));
     }),
 };

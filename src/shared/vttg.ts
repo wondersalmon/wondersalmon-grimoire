@@ -182,8 +182,7 @@ export interface Note {
 }
 
 export type JournalOutcome =
-  | { ok: true; noteId: string; pageId?: string }
-  | { ok: false; reason: string };
+  { ok: true; noteId: string; pageId?: string } | { ok: false; reason: string };
 
 export interface SystemLanguage {
   id: string;
@@ -215,9 +214,7 @@ export interface HookEvents {
   'preSend:chat': (
     message: OutgoingMessage,
   ) =>
-    | false
-    | void
-    | Partial<Pick<OutgoingMessage, 'content' | 'restrictedContent' | 'moduleData'>>;
+    false | void | Partial<Pick<OutgoingMessage, 'content' | 'restrictedContent' | 'moduleData'>>;
 }
 
 /** Используемая часть контейнера Pixi 8. */
@@ -614,11 +611,7 @@ export interface ModuleApi {
       isHidden: boolean;
     }): Promise<JournalOutcome>;
     addPage(noteId: string, page: { title: string; content: string }): Promise<JournalOutcome>;
-    updatePage(
-      noteId: string,
-      pageId: string,
-      patch: { content: string },
-    ): Promise<JournalOutcome>;
+    updatePage(noteId: string, pageId: string, patch: { content: string }): Promise<JournalOutcome>;
   };
   /** Разрешение `socket`. Прислать событие может любой участник: проверяйте данные. */
   socket: {

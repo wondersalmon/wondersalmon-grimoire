@@ -129,10 +129,7 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
   }
 
   // Перерыв могли закончить без нас или вернуть его некому: пауза не должна остаться.
-  const lostTimer = setTimeout(
-    () => worldPause?.releaseLost(current.value?.id),
-    RESTORE_TIMEOUT,
-  );
+  const lostTimer = setTimeout(() => worldPause?.releaseLost(current.value?.id), RESTORE_TIMEOUT);
 
   const stop = withCleanups((onStop) => {
     onStop(() => worldPause?.stop());
@@ -176,7 +173,10 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
       change({ endsAt: minutes === null ? null : Date.now() + minutes * 60_000 }),
     close(): void {
       if (!current.value) return;
-      const ending: Ending = { id: current.value.id, isPaused: worldPause?.isPausedByGm() ?? false };
+      const ending: Ending = {
+        id: current.value.id,
+        isPaused: worldPause?.isPausedByGm() ?? false,
+      };
       api.socket.emit('break:end', ending);
       end(ending.id, ending.isPaused);
     },

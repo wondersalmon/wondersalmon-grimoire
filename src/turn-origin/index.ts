@@ -166,11 +166,17 @@ export const turnOrigin: Feature = {
         const { x, y, floorId } = origin;
         if (!token || (token.hidden && !api.scene.isGM())) return null;
         const isBack =
-          origin.stops.length === 0 && token.x === x && token.y === y && (token.floorId ?? 'base') === floorId;
+          origin.stops.length === 0 &&
+          token.x === x &&
+          token.y === y &&
+          (token.floorId ?? 'base') === floorId;
         return isBack ? null : origin;
       }
 
-      function draw({ scene, grid, getViewedFloor }: CanvasLayerContext, outline: PixiGraphics): void {
+      function draw(
+        { scene, grid, getViewedFloor }: CanvasLayerContext,
+        outline: PixiGraphics,
+      ): void {
         outline.clear();
         const moved = findMoved(scene.id);
         if (!moved) return;
@@ -280,7 +286,8 @@ export const turnOrigin: Feature = {
         // Вошли в мир посреди хода: его начала мы не видели, считаем с этого места.
         const turn = origin ? null : api.combat.getCurrentTurn();
         if (turn) remember(turn.actorId);
-        if (turn && origin?.tokenId === tokenId) Object.assign(origin, { x: previous.x, y: previous.y });
+        if (turn && origin?.tokenId === tokenId)
+          Object.assign(origin, { x: previous.x, y: previous.y });
         addStop(sceneId, tokenId, position);
         redraw();
       });

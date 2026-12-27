@@ -134,7 +134,9 @@ describe('титр', () => {
   describe('закрепление', () => {
     const pin = () => document.querySelector<HTMLButtonElement>('.qol-title__pin');
     const sent = (calls: unknown[][]) =>
-      calls.filter(([name, event]) => name === 'socket.emit' && event === 'title:pin').map((it) => it[2]);
+      calls
+        .filter(([name, event]) => name === 'socket.emit' && event === 'title:pin')
+        .map((it) => it[2]);
     const moduleData = { 'wondersalmon-grimoire': { title: true } };
     const message = { id: 'm1', type: 'text', content: 'Глава первая', moduleData } as never;
 
@@ -240,7 +242,9 @@ describe('текст для журнала', () => {
   it('разметку чата переводит в обычный текст', () => {
     expect(toPlainText('<p>Раз <b>два</b></p><p>три<br>четыре</p>')).toBe('Раз два\nтри\nчетыре');
     expect(toPlainText('<script>alert(1)</script>Да')).toBe('Да');
-    expect(toPlainText('ᚠᚢ <em><em><em>Незнакомый язык</em></em></em>')).toBe('ᚠᚢ (Незнакомый язык)');
+    expect(toPlainText('ᚠᚢ <em><em><em>Незнакомый язык</em></em></em>')).toBe(
+      'ᚠᚢ (Незнакомый язык)',
+    );
     expect(toPlainText('<em>Я <em>тихо</em> говорю</em>')).toBe('Я тихо говорю');
   });
 
@@ -559,8 +563,20 @@ describe('из чата в журнал', () => {
   });
 
   it.each([
-    'Да', '<p>Да</p>', '1 &lt; 2', '&lt;', '&nbsp;', '<p>&nbsp;&#8194;</p>', '&nbsp;а', '', ' \n ', '<br>',
-    '<img alt="a > b">', "<img alt='>'>", '<style>p { color: red }</style>', '<script>1</script>Да',
+    'Да',
+    '<p>Да</p>',
+    '1 &lt; 2',
+    '&lt;',
+    '&nbsp;',
+    '<p>&nbsp;&#8194;</p>',
+    '&nbsp;а',
+    '',
+    ' \n ',
+    '<br>',
+    '<img alt="a > b">',
+    "<img alt='>'>",
+    '<style>p { color: red }</style>',
+    '<script>1</script>Да',
   ])('быстрая проверка на пустоту согласна с разбором: %s', (html) => {
     expect(hasText(html)).toBe(toPlainText(html) !== '');
   });

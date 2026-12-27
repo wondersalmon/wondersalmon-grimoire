@@ -46,7 +46,8 @@ describe('случайный выбор', () => {
     rings.forEach((ring) => ring!.destroy());
     expect(() => vi.advanceTimersByTime(HIGHLIGHT_DURATION)).not.toThrow();
 
-    const back = addToken({ sceneId: 'scene', tokenId: 'a' }, { x: 0, y: 0, actorId: 'a' }).drawn[0]!;
+    const back = addToken({ sceneId: 'scene', tokenId: 'a' }, { x: 0, y: 0, actorId: 'a' })
+      .drawn[0]!;
     pick(0);
     expect(back.strokes).toBe(1);
     expect(notices.at(-1)).toContain('Гоблин a');

@@ -30,12 +30,8 @@ export interface RingShape {
 /** За сколько миллисекунд кольцо делает полный оборот. */
 export const SPIN_TIME = 40_000;
 
-const circle = (
-  ring: Pen,
-  half: number,
-  distance: number,
-  { color, width, alpha }: RingStyle,
-) => ring.circle(half, half, half + distance + width / 2).stroke({ color, width, alpha });
+const circle = (ring: Pen, half: number, distance: number, { color, width, alpha }: RingStyle) =>
+  ring.circle(half, half, half + distance + width / 2).stroke({ color, width, alpha });
 
 const solid: DrawRing = (ring, half, style) => void circle(ring, half, GAP, style);
 
@@ -116,14 +112,46 @@ const flame: DrawRing = (ring, half, style) => {
 
 /** Знаки футарка отрезками: `x` вдоль кольца, `y` от токена наружу, обе от 0 до 1. */
 const RUNES: ReadonlyArray<ReadonlyArray<readonly [number, number, number, number]>> = [
-  [[0.2, 0, 0.2, 1], [0.2, 1, 0.8, 0.75], [0.2, 0.6, 0.8, 0.35]],
-  [[0.2, 0, 0.2, 1], [0.2, 0.8, 0.7, 0.5], [0.7, 0.5, 0.2, 0.2]],
-  [[0.5, 0, 0.5, 1], [0.1, 0.65, 0.5, 1], [0.9, 0.65, 0.5, 1]],
-  [[0.1, 0, 0.9, 1], [0.1, 1, 0.9, 0]],
-  [[0.2, 0, 0.2, 1], [0.8, 0, 0.8, 1], [0.2, 0.7, 0.8, 0.3]],
-  [[0.5, 0, 0.5, 1], [0.5, 0.5, 0.1, 1], [0.5, 0.5, 0.9, 1]],
-  [[0.5, 1, 0.1, 0.6], [0.1, 0.6, 0.5, 0.2], [0.5, 0.2, 0.9, 0.6], [0.9, 0.6, 0.5, 1]],
-  [[0.7, 1, 0.3, 0.65], [0.3, 0.65, 0.7, 0.35], [0.7, 0.35, 0.3, 0]],
+  [
+    [0.2, 0, 0.2, 1],
+    [0.2, 1, 0.8, 0.75],
+    [0.2, 0.6, 0.8, 0.35],
+  ],
+  [
+    [0.2, 0, 0.2, 1],
+    [0.2, 0.8, 0.7, 0.5],
+    [0.7, 0.5, 0.2, 0.2],
+  ],
+  [
+    [0.5, 0, 0.5, 1],
+    [0.1, 0.65, 0.5, 1],
+    [0.9, 0.65, 0.5, 1],
+  ],
+  [
+    [0.1, 0, 0.9, 1],
+    [0.1, 1, 0.9, 0],
+  ],
+  [
+    [0.2, 0, 0.2, 1],
+    [0.8, 0, 0.8, 1],
+    [0.2, 0.7, 0.8, 0.3],
+  ],
+  [
+    [0.5, 0, 0.5, 1],
+    [0.5, 0.5, 0.1, 1],
+    [0.5, 0.5, 0.9, 1],
+  ],
+  [
+    [0.5, 1, 0.1, 0.6],
+    [0.1, 0.6, 0.5, 0.2],
+    [0.5, 0.2, 0.9, 0.6],
+    [0.9, 0.6, 0.5, 1],
+  ],
+  [
+    [0.7, 1, 0.3, 0.65],
+    [0.3, 0.65, 0.7, 0.35],
+    [0.7, 0.35, 0.3, 0],
+  ],
 ];
 
 const runes: DrawRing = (ring, half, style) => {
@@ -136,7 +164,8 @@ const runes: DrawRing = (ring, half, style) => {
   const count = countAround(base, height * 1.7, 8);
   for (let index = 0; index < count; index += 1) {
     // Ширина знака — чуть меньше половины его доли круга.
-    const place = (x: number, y: number) => [(index + x * 0.45) / count, base + y * height] as const;
+    const place = (x: number, y: number) =>
+      [(index + x * 0.45) / count, base + y * height] as const;
     for (const [x1, y1, x2, y2] of RUNES[index % RUNES.length]!) {
       ring.poly(polar(half, [place(x1, y1), place(x2, y2)]), false).stroke(line);
     }

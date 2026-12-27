@@ -49,7 +49,9 @@ defineProps<{
           type="button"
           class="qol-title__pin"
           :aria-pressed="title.value.duration === null"
-          :aria-label="title.value.duration === null ? 'Убрать титр у всех' : 'Закрепить титр у всех'"
+          :aria-label="
+            title.value.duration === null ? 'Убрать титр у всех' : 'Закрепить титр у всех'
+          "
           :title="title.value.duration === null ? 'Убрать у всех' : 'Закрепить у всех'"
           @click="onPin"
         >
@@ -94,12 +96,7 @@ defineProps<{
 
 .qol-title--band .qol-title__text {
   padding-block: 5vh;
-  background: linear-gradient(
-    transparent,
-    rgb(0 0 0 / 88%) 20%,
-    rgb(0 0 0 / 88%) 80%,
-    transparent
-  );
+  background: linear-gradient(transparent, rgb(0 0 0 / 88%) 20%, rgb(0 0 0 / 88%) 80%, transparent);
 }
 
 .qol-title--full {

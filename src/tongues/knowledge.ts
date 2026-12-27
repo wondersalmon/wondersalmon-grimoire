@@ -17,7 +17,10 @@ export interface Spoken {
 export function createKnowledge(api: ModuleApi) {
   function listOwn(): SystemLanguage[] {
     const labels = String(api.settings.get('languages') ?? '').split(',');
-    const languages = labels.map((label) => label.trim()).filter(Boolean).map(toLanguage);
+    const languages = labels
+      .map((label) => label.trim())
+      .filter(Boolean)
+      .map(toLanguage);
     return [...new Map(languages.map((language) => [language.id, language])).values()];
   }
 

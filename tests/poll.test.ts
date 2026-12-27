@@ -13,7 +13,11 @@ describe('разбор вопроса', () => {
   it.each([
     ['Куда идём? @ *Налево *Направо', 'Куда идём?', ['Налево', 'Направо']],
     ['Куда идём?@*Налево  *Направо', 'Куда идём?', ['Налево', 'Направо']],
-    ['У моста: кого видит дозор? @ * Тролль\n* Великан', 'У моста: кого видит дозор?', ['Тролль', 'Великан']],
+    [
+      'У моста: кого видит дозор? @ * Тролль\n* Великан',
+      'У моста: кого видит дозор?',
+      ['Тролль', 'Великан'],
+    ],
     ['Сколько? @ *5*5 *a@b', 'Сколько?', ['5*5', 'a@b']],
     ['Крит на 19/20: берём', 'Крит на 19/20: берём', ['Да', 'Нет']],
     ['Отдыхаем?', 'Отдыхаем?', ['Да', 'Нет']],
@@ -55,7 +59,9 @@ describe('голосование', () => {
     content: '',
     authorId: 'gm',
     timestamp: Date.now(),
-    moduleData: { 'wondersalmon-grimoire': { poll: { text: 'Куда?', options: ['Налево', 'Направо'] } } },
+    moduleData: {
+      'wondersalmon-grimoire': { poll: { text: 'Куда?', options: ['Налево', 'Направо'] } },
+    },
     ...more,
   });
 
@@ -99,7 +105,9 @@ describe('голосование', () => {
     expect(panel()!.textContent).toContain('Аня');
     expect(panel()!.textContent).toContain('Голосов: 3');
     await press('Закончить');
-    expect(messages[0]!.followUps).toEqual([{ kind: 'wondersalmon-grimoire:poll-result', payload: '[1,2]' }]);
+    expect(messages[0]!.followUps).toEqual([
+      { kind: 'wondersalmon-grimoire:poll-result', payload: '[1,2]' },
+    ]);
     expect(panel()!.querySelector('.qol-poll__option--best')!.textContent).toContain('Направо');
     vi.advanceTimersByTime(RESULT_DURATION);
     await nextTick();
@@ -170,7 +178,10 @@ describe('голосование', () => {
   it('итог не уступает экран старому голосованию, а новому уступает', async () => {
     const followUps = [{ kind: 'wondersalmon-grimoire:poll-result', payload: '[2,0]' }];
     const named = (id: string, text: string, more = {}) =>
-      foreign(id, { moduleData: { 'wondersalmon-grimoire': { poll: { text, options: ['а', 'б'] } } }, ...more });
+      foreign(id, {
+        moduleData: { 'wondersalmon-grimoire': { poll: { text, options: ['а', 'б'] } } },
+        ...more,
+      });
     const { panel, publish } = setup({ history: [named('1', 'Старое')] });
     await publish(named('2', 'Второе'));
     await publish(named('2', 'Второе', { followUps }));

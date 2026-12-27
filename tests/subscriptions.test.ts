@@ -6,7 +6,9 @@ import type { Feature } from '../src/shared/featureRunner';
 import { rememberSelection, trackSelection } from '../src/shared/selection';
 import { createApi } from './fakeApi';
 
-const features: Feature[] = listGroups().flatMap(({ entries }) => entries.map(({ feature }) => feature));
+const features: Feature[] = listGroups().flatMap(({ entries }) =>
+  entries.map(({ feature }) => feature),
+);
 
 afterEach(() => vi.restoreAllMocks());
 

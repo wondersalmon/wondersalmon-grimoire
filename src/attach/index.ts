@@ -39,7 +39,11 @@ export const attach: Feature = {
       const mover = createTokenMover(api, 'attach-size');
       onStop(mover.stop);
 
-      const toTarget = (sceneId: string, id: string): TokenTarget => ({ kind: 'token', id, sceneId });
+      const toTarget = (sceneId: string, id: string): TokenTarget => ({
+        kind: 'token',
+        id,
+        sceneId,
+      });
       const getLink = (sceneId: string, tokenId: string) =>
         readLink(api.moduleData.get(toTarget(sceneId, tokenId), DATA_KEY));
       const getTokens = (sceneId: string): readonly SceneToken[] => {
@@ -61,9 +65,7 @@ export const attach: Feature = {
 
       /** Кого из выделенных можно прикрепить к нажатому токену. */
       const listRiders = ({ sceneId, tokenId }: TokenMenuContext): SceneToken[] =>
-        selection
-          .getTokens()
-          .filter(({ id }) => id !== tokenId && !follows(sceneId, tokenId, id));
+        selection.getTokens().filter(({ id }) => id !== tokenId && !follows(sceneId, tokenId, id));
 
       async function saveLink(
         sceneId: string,

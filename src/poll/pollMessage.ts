@@ -25,7 +25,8 @@ function readCounts({ followUps }: ChatMessage, moduleId: string, length: number
   if (payload === undefined) return null;
   try {
     const counts: unknown = JSON.parse(payload);
-    if (Array.isArray(counts)) return Array.from({ length }, (_, index) => Number(counts[index]) || 0);
+    if (Array.isArray(counts))
+      return Array.from({ length }, (_, index) => Number(counts[index]) || 0);
   } catch {
     // Итог испорчен, но голосование всё равно окончено.
   }

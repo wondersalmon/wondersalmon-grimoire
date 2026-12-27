@@ -28,7 +28,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ACTIVE: Encounter = { id: 'fight', entries: [], round: 1, currentTurnIndex: -1, isActive: true };
+const ACTIVE: Encounter = {
+  id: 'fight',
+  entries: [],
+  round: 1,
+  currentTurnIndex: -1,
+  isActive: true,
+};
 
 function setup({ isGM = true, creatures = [GOBLIN, OGRE] as object[] | null } = {}) {
   const fake = createApi({}, { isGM });
@@ -49,7 +55,9 @@ function setup({ isGM = true, creatures = [GOBLIN, OGRE] as object[] | null } = 
   }
   const press = async (label: string) => {
     const buttons = [...bar()!.querySelectorAll('button')];
-    buttons.find((it) => (it.getAttribute('aria-label') ?? it.textContent.trim()) === label)!.click();
+    buttons
+      .find((it) => (it.getAttribute('aria-label') ?? it.textContent.trim()) === label)!
+      .click();
     await nextTick();
   };
   async function click(x = 500, y = 500) {
@@ -63,8 +71,10 @@ function setup({ isGM = true, creatures = [GOBLIN, OGRE] as object[] | null } = 
       { key: name, ctrlKey: false, altKey: false, metaKey: false, ...modifiers },
       context,
     );
-  const called = (name: string) => fake.calls.filter(([it]) => it === name).map(([, ...args]) => args);
-  const copies = () => called('tokens.placeCopy').map(([, input]) => input as Record<string, unknown>);
+  const called = (name: string) =>
+    fake.calls.filter(([it]) => it === name).map(([, ...args]) => args);
+  const copies = () =>
+    called('tokens.placeCopy').map(([, input]) => input as Record<string, unknown>);
   return { ...fake, open, press, click, move, key, bar, called, copies };
 }
 
@@ -95,7 +105,8 @@ describe('места отряда', () => {
     });
   const cover = ({ x, y, size }: { x: number; y: number; size: number }) => {
     const cells: string[] = [];
-    for (let dx = 0; dx < size; dx += 50) for (let dy = 0; dy < size; dy += 50) cells.push(`${x + dx}/${y + dy}`);
+    for (let dx = 0; dx < size; dx += 50)
+      for (let dy = 0; dy < size; dy += 50) cells.push(`${x + dx}/${y + dy}`);
     return cells;
   };
 
@@ -120,7 +131,11 @@ describe('места отряда', () => {
 
   it('обходит занятые клетки и край карты', () => {
     const taken = [{ x: 0, y: 0, size: 100 }];
-    const boxes = plan(20, 1, { point: { x: 10, y: 10 }, taken, bounds: { width: 200, height: 150 } });
+    const boxes = plan(20, 1, {
+      point: { x: 10, y: 10 },
+      taken,
+      bounds: { width: 200, height: 150 },
+    });
     expect(boxes).toHaveLength(8);
     expect(boxes.every(({ x, y }) => (x >= 100 || y >= 100) && x < 200 && y < 150)).toBe(true);
   });
@@ -142,7 +157,13 @@ describe('отряд монстров', () => {
     expect(bar()).toBeNull();
     expect(tools.size).toBe(0);
     expect(copies()).toHaveLength(5);
-    expect(copies()[0]).toMatchObject({ creatureId: 'goblin', hidden: false, snap: false, resourceOverride: 7, floorId: 'base' });
+    expect(copies()[0]).toMatchObject({
+      creatureId: 'goblin',
+      hidden: false,
+      snap: false,
+      resourceOverride: 7,
+      floorId: 'base',
+    });
     expect(called('creatures.update').map(([, patch]) => (patch as { name: string }).name)).toEqual(
       [1, 2, 3, 4, 5].map((number) => `Гоблин-воин ${number}`),
     );
@@ -173,7 +194,12 @@ describe('отряд монстров', () => {
     expect(called('combat.start')).toEqual([]);
   });
 
-  it.each([['50', '20'], ['0', '1'], ['абв', '1'], ['7', '7']])('число %s понимает как %s', async (typed, count) => {
+  it.each([
+    ['50', '20'],
+    ['0', '1'],
+    ['абв', '1'],
+    ['7', '7'],
+  ])('число %s понимает как %s', async (typed, count) => {
     const { open, bar } = setup();
     await open();
     const input = bar()!.querySelector('input')!;
@@ -183,7 +209,10 @@ describe('отряд монстров', () => {
     expect(input.value).toBe(count);
   });
 
-  it.each([['12', 12], ['25', 20]])('число %s с клавиатуры действует и без Enter', async (typed, count) => {
+  it.each([
+    ['12', 12],
+    ['25', 20],
+  ])('число %s с клавиатуры действует и без Enter', async (typed, count) => {
     const { open, press, click, bar, copies } = setup();
     await open();
     await press('В бой');
@@ -291,9 +320,14 @@ describe('отряд монстров', () => {
 
   it('номера продолжает после тех, кто на сцене и в бою', async () => {
     const third = { ...GOBLIN, id: 'third', name: 'Гоблин-воин 3' };
-    const { open, press, click, addToken, setEncounter, called } = setup({ creatures: [GOBLIN, third] });
+    const { open, press, click, addToken, setEncounter, called } = setup({
+      creatures: [GOBLIN, third],
+    });
     addToken({ sceneId: 'scene', tokenId: 'token' }, { x: 0, y: 0, actorId: 'third' });
-    setEncounter({ ...ACTIVE, entries: [{ actorId: 'far', actorName: 'Гоблин-воин 6', total: 3 }] });
+    setEncounter({
+      ...ACTIVE,
+      entries: [{ actorId: 'far', actorName: 'Гоблин-воин 6', total: 3 }],
+    });
     await open('third');
     await press('В бой');
     await click();
@@ -372,7 +406,11 @@ describe('отряд монстров', () => {
     const { open, key, copies, openFloor } = setup();
     const floor = openFloor('squad-ghosts');
     await open();
-    expect([key('Escape'), key('Delete'), key('ArrowLeft', { ctrlKey: true })]).toEqual([false, false, false]);
+    expect([key('Escape'), key('Delete'), key('ArrowLeft', { ctrlKey: true })]).toEqual([
+      false,
+      false,
+      false,
+    ]);
     expect(key('Enter')).toBe(true);
     await flushPromises();
     expect(copies()).toEqual([]);
@@ -385,9 +423,13 @@ describe('отряд монстров', () => {
   it('от обрезанной краем клетки стрелки возвращают прицел', () => {
     const bounds = { width: 1020, height: 1020 };
     const grid = createGrid();
-    for (const [there, back] of [[1, -1], [-1, 1]] as const) {
+    for (const [there, back] of [
+      [1, -1],
+      [-1, 1],
+    ] as const) {
       let point = { x: 510, y: 510 };
-      for (let left = 30; left > 0; left -= 1) point = movePoint(point, { x: there, y: 0 }, grid, bounds);
+      for (let left = 30; left > 0; left -= 1)
+        point = movePoint(point, { x: there, y: 0 }, grid, bounds);
       expect(point.x).toBeGreaterThanOrEqual(0);
       expect(point.x).toBeLessThan(1020);
       const returned = movePoint(point, { x: back, y: 0 }, grid, bounds);
@@ -415,7 +457,10 @@ describe('отряд монстров', () => {
     const centerOf = ({ row, column }: { row: number; column: number }) =>
       ({ [axis]: row * pitch, [across]: (column + (row % 2) / 2) * size }) as unknown as Point;
     const cellAtPoint = (x: number, y: number) => {
-      const cells = Array.from({ length: 400 }, (__, index) => ({ row: Math.floor(index / 20), column: index % 20 }));
+      const cells = Array.from({ length: 400 }, (__, index) => ({
+        row: Math.floor(index / 20),
+        column: index % 20,
+      }));
       // На границе двух гексов погрешность решает то в одну сторону, то в другую.
       const noise = (column: number) => (column % 2) * 1e-6 * Math.sin(x * 7 + y * 7);
       const distance = (cell: (typeof cells)[number]) =>
@@ -427,7 +472,10 @@ describe('отряд монстров', () => {
       cellCenter: centerOf,
       cellPolygon: (cell: { row: number; column: number }) => {
         const { x, y } = centerOf(cell);
-        return [{ x: x - size / 2, y }, { x: x + size / 2, y }];
+        return [
+          { x: x - size / 2, y },
+          { x: x + size / 2, y },
+        ];
       },
     } as unknown as CanvasGrid;
     const walk = (step: Point) => {
@@ -440,7 +488,9 @@ describe('отряд монстров', () => {
     const along = walk({ x: 0, y: 0, [axis]: 1 });
     expect(along.map(({ row }) => row)).toEqual([5, 6, 7, 8, 9, 10, 11, 12]);
     expect([3, 4]).toContain(along.at(-1)!.column);
-    expect(walk({ x: 0, y: 0, [across]: 1 }).map(({ column }) => column)).toEqual([5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(walk({ x: 0, y: 0, [across]: 1 }).map(({ column }) => column)).toEqual([
+      5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
   });
 
   it('Enter на кнопке плашки не доходит до сцены', async () => {
