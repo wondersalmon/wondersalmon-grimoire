@@ -145,6 +145,24 @@ export default (table) =>
         (it) => it?.includes('Босс'),
       );
       check('чисел и имени игрок не видит', !/\d|Крыса/.test(await textOf(player, '.qol-boss')));
+      // Имя подтверждают клавишей Enter: поле закрывается и само снова не открывается.
+      await gm.eval(`document.querySelector('.qol-boss__name').click()`);
+      await eventually(
+        'поле имени в фокусе',
+        () => gm.eval(`document.activeElement?.closest('.qol-boss') !== null`),
+        Boolean,
+      );
+      await gm.key('Enter');
+      await eventually(
+        'игрок видит имя босса',
+        () => textOf(player, '.qol-boss'),
+        (it) => it?.includes('Крыса'),
+      );
+      check('поле имени закрылось', (await count(gm, '.qol-boss input')) === 0);
+      check(
+        'фокус вернулся на имя',
+        await gm.eval(`document.activeElement?.classList.contains('qol-boss__name') === true`),
+      );
       await gm.press('Убрать босс-бар');
       for (const [who, user] of both) {
         await eventually(
