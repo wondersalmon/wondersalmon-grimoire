@@ -242,6 +242,29 @@ describe('босс-бар', () => {
     expect(api.moduleData.get(target, 'boss')).toEqual({ name: 'Аурикс', since });
   });
 
+  it.each(['Enter', 'Escape'])('после %s фокус возвращается на имя', async (key) => {
+    const { overlay, select } = setup();
+    document.body.append(overlay.element.parentElement ?? overlay.element);
+    await select('boss-show');
+    await overlay.get('.qol-boss__name').trigger('click');
+    expect(document.activeElement).toBe(overlay.get('input').element);
+    await overlay.get('input').trigger('keydown', { key });
+    await nextTick();
+    expect(document.activeElement).toBe(overlay.get('.qol-boss__name').element);
+  });
+
+  it('чужой ресурс не выдаёт за здоровье', async () => {
+    const { overlay, probe, select } = setup();
+    const label = () => overlay.get('[role="meter"]').attributes('aria-label');
+    await select('boss-show');
+    expect(label()).toBe('Хиты');
+    expect(overlay.text()).toContain('Система не отметила здоровье');
+    const hits = { key: 'hp', label: 'Хиты', current: 50, max: 200, health: true };
+    await probe.setProps({ resources: [hits], primaryResource: hits });
+    expect(label()).toBe('Здоровье');
+    expect(overlay.text()).not.toContain('Система не отметила здоровье');
+  });
+
   it('показывает мастеру отказ сервера', async () => {
     const { api, overlay, select } = setup();
     await select('boss-show');

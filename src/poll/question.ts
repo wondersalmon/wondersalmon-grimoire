@@ -1,12 +1,23 @@
+import { isRecord, isText } from '../shared/guards';
+
 export interface Question {
   text: string;
   options: string[];
 }
 
-export const MAX_OPTIONS = 8;
+const MAX_OPTIONS = 8;
 const MAX_TEXT = 200;
 const MAX_OPTION = 60;
 export const EXAMPLE = '/выбор Куда идём? @ *Налево *Направо';
+
+/** Вопрос, который могла отправить команда: в чате такое же сообщение напишет и чужой код. */
+export function readQuestion(value: unknown): Question | null {
+  if (!isRecord(value)) return null;
+  const { text, options } = value;
+  if (!isText(text, MAX_TEXT) || !Array.isArray(options)) return null;
+  if (options.length < 2 || options.length > MAX_OPTIONS) return null;
+  return options.every((it) => isText(it, MAX_OPTION)) ? { text, options } : null;
+}
 
 /** Чего ещё не хватает в набранном вопросе. */
 export function findMissing(input: string): string {

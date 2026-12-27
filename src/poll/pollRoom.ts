@@ -1,10 +1,13 @@
 import { shallowRef, watch } from 'vue';
 
+import { isRecord, isText } from '../shared/guards';
+import { watchMasters } from '../shared/masters';
 import { listen, withCleanups } from '../shared/scope';
+import { tabMemory } from '../shared/tabMemory';
 import type { ChatMessage, ModuleApi } from '../shared/vttg';
 import { type Poll, readPoll, sendResult } from './pollMessage';
 
-export interface Vote {
+interface Vote {
   name: string;
   option: number;
 }
@@ -18,29 +21,9 @@ const FINISH_TIMEOUT = 5000;
 const MAX_VOTERS = 50;
 const MAX_TEXT = 100;
 
-const isText = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT;
-
-// Память вкладки. Без неё после перезагрузки забудутся отметки, остальное работает.
-function load(key: string): string | null {
-  try {
-    return sessionStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function save(key: string, value: string): void {
-  try {
-    sessionStorage.setItem(key, value);
-  } catch {
-    // Память недоступна.
-  }
-}
-
 /**
  * Голосование берётся из ленты чата: его видят и те, кто зашёл позже. Голоса
- * идут сокетом автору, он их и считает.
+ * идут сокетом автору, он их и считает. Верим только вопросам мастеров.
  */
 export function createPollRoom(api: ModuleApi, me: { userId: string; name: string }) {
   const current = shallowRef<Poll | null>(null);
@@ -52,12 +35,13 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
   const parsed = new WeakMap<ChatMessage, Poll | null>();
   let messageCount = -1;
+  let isMaster: ReturnType<typeof watchMasters> = () => false;
 
   const isMine = (poll: Poll) => poll.authorId === me.userId;
   const voteKey = (pollId: string) => `${api.moduleId}:vote:${pollId}`;
   const hiddenKey = (pollId: string) => `${api.moduleId}:poll-hidden:${pollId}`;
   const hidden = new Set<string>();
-  const isHidden = ({ id }: Poll) => hidden.has(id) || load(hiddenKey(id)) !== null;
+  const isHidden = ({ id }: Poll) => hidden.has(id) || tabMemory.load(hiddenKey(id)) !== null;
   const isStale = (poll: Poll) => !isMine(poll) && Date.now() - poll.startedAt > STALE_AFTER;
 
   function send(option: number): void {
@@ -71,11 +55,12 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     const messages = api.chat.getMessages();
     messageCount = messages.length;
     const polls = messages.flatMap((message) => {
-      const cached = message.id === changedId ? undefined : parsed.get(message);
-      if (cached !== undefined) return cached ?? [];
-      const poll = readPoll(message, api.moduleId);
-      parsed.set(message, poll);
-      return poll ?? [];
+      let poll = message.id === changedId ? undefined : parsed.get(message);
+      if (poll === undefined) {
+        poll = readPoll(message, api.moduleId);
+        parsed.set(message, poll);
+      }
+      return poll && isMaster(poll.authorId) ? poll : [];
     });
     const before = current.value;
     // Итог показываем тем, у кого голосование было на экране.
@@ -91,12 +76,15 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
 
     current.value = shown;
     clearTimeout(resultTimer);
-    if (shown?.counts) resultTimer = setTimeout(() => hide(), RESULT_DURATION);
+    if (shown?.counts) {
+      resultTimer = setTimeout(() => hide(), RESULT_DURATION);
+      tabMemory.forget(voteKey(shown.id));
+    }
     if (!shown || shown.id === before?.id) return;
 
     votes.value = new Map();
-    const saved = load(voteKey(shown.id));
-    myVote.value = saved === null ? null : Number(saved);
+    const saved = Number(tabMemory.load(voteKey(shown.id)) ?? NaN);
+    myVote.value = saved in shown.options ? saved : null;
     // Страницы могли перезагрузить: голоса остались у участников. Кто загрузится
     // раньше, неизвестно, поэтому автор просит голоса, а участник шлёт и сам.
     if (isMine(shown)) api.socket.emit('poll:ask', { pollId: shown.id });
@@ -105,24 +93,28 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
 
   function hide(): void {
     if (current.value) {
-      hidden.add(current.value.id);
-      save(hiddenKey(current.value.id), '1');
+      const { id, counts } = current.value;
+      hidden.add(id);
+      // Законченное голосование после перезагрузки и так не покажется.
+      if (counts) tabMemory.forget(hiddenKey(id));
+      else tabMemory.save(hiddenKey(id), '1');
     }
     refresh();
   }
 
   function takeVote(payload: unknown): void {
     const poll = current.value;
-    if (typeof payload !== 'object' || payload === null) return;
-    const { pollId, userId, name, option } = payload as Record<string, unknown>;
+    if (!isRecord(payload)) return;
+    const { pollId, userId, name, option } = payload;
     if (!poll || poll.counts || !isMine(poll) || pollId !== poll.id) return;
-    if (!isText(userId) || !isText(name) || typeof option !== 'number') return;
+    if (!isText(userId, MAX_TEXT) || !isText(name, MAX_TEXT) || typeof option !== 'number') return;
     if (!(option in poll.options)) return;
     if (!votes.value.has(userId) && votes.value.size >= MAX_VOTERS) return;
     votes.value = new Map(votes.value).set(userId, { name, option });
   }
 
   const stop = withCleanups((onStop) => {
+    isMaster = watchMasters(api, onStop, () => refresh());
     listen(api, onStop, 'chat:message', () => refresh());
     listen(api, onStop, 'chat:message-updated', ({ id }) => refresh(id));
     listen(api, onStop, 'chat:message-deleted', () => refresh());
@@ -156,7 +148,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
       const poll = current.value;
       if (!poll || poll.counts || isMine(poll)) return;
       myVote.value = option;
-      save(voteKey(poll.id), String(option));
+      tabMemory.save(voteKey(poll.id), String(option));
       send(option);
     },
     /** Подводит итог. */

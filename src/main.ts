@@ -1,4 +1,5 @@
 import { runFeatures } from './shared/featureRunner';
+import { joinMasters } from './shared/masters';
 import { rememberSelection } from './shared/selection';
 import { listGroups, sections } from './sections';
 import { showSettings } from './settings';
@@ -10,6 +11,8 @@ VTTModules.register('wondersalmon-grimoire', (api) => {
   }));
   // До функций: они берут выделение отсюда.
   api.onDispose(rememberSelection(api));
+  // И до титра с голосованием: игроки верят только мастерам из этого списка.
+  joinMasters(api);
   runFeatures(api, groups);
   api.onDispose(showSettings(api, sections));
   const count = groups.flatMap(({ features }) => features).length;

@@ -71,6 +71,8 @@ export interface Scene {
   readonly width?: number;
   readonly height?: number;
   readonly gridSettings?: { cellSize?: number };
+  /** `playerVisionEnabled` — игрок видит только то, что видят его токены. */
+  readonly visionSettings?: { playerVisionEnabled?: boolean };
   /** Стены, двери, окна и рисунки. */
   readonly drawings?: ReadonlyArray<{
     type?: string;

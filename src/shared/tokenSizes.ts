@@ -1,17 +1,11 @@
+import { withCleanups } from './scope';
+import { trackTokens } from './tokenContexts';
 import type { ModuleApi, Point, SceneToken, TokenDecorationContext } from './vttg';
 
 /** Узнаёт размер токенов: VTTG отдаёт его только украшению токена. */
 export function trackTokenSizes(api: ModuleApi, decorationId: string) {
-  const contexts = new Map<string, TokenDecorationContext>();
-  api.canvas.registerTokenDecoration({
-    id: decorationId,
-    create(context) {
-      contexts.set(context.tokenId, context);
-      return () => {
-        if (contexts.get(context.tokenId) === context) contexts.delete(context.tokenId);
-      };
-    },
-  });
+  let contexts!: ReadonlyMap<string, TokenDecorationContext>;
+  const stop = withCleanups((onStop) => (contexts = trackTokens(api, onStop, decorationId)));
 
   const getSize = (tokenId: string): number =>
     contexts.get(tokenId)?.getSize() ?? api.scene.getCurrentScene()?.gridSettings?.cellSize ?? 50;
@@ -24,6 +18,6 @@ export function trackTokenSizes(api: ModuleApi, decorationId: string) {
       const half = getSize(id) / 2;
       return { x: x + half, y: y + half };
     },
-    stop: () => api.canvas.unregisterTokenDecoration(decorationId),
+    stop,
   };
 }

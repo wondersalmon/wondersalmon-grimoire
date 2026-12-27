@@ -3,7 +3,8 @@ import { computed, onMounted, ref, useTemplateRef } from 'vue';
 
 import AppIcon from '../shared/AppIcon.vue';
 import type { SettingDefinition, SettingValue } from '../shared/vttg';
-import type { FeatureEntry, SettingValues } from '../sections';
+import type { FeatureEntry } from '../sections';
+import type { SettingValues } from '../shared/look';
 import SwitchInput from './SwitchInput.vue';
 
 const props = defineProps<{

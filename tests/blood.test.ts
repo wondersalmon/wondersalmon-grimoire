@@ -374,10 +374,49 @@ describe('пятна крови', () => {
     arrived.unmount();
   });
 
+  describe('на сцене со зрением игроков', () => {
+    function dark(ownerIds: string[], heroX: number) {
+      const fake = setup();
+      const { getCurrentScene } = fake.api.scene;
+      fake.api.scene.getCurrentScene = () => ({
+        ...getCurrentScene()!,
+        visionSettings: { playerVisionEnabled: true },
+      });
+      fake.entities.push({ id: 'hero', ownerIds });
+      const place = { x: heroX, y: 200, actorId: 'hero' };
+      fake.addToken({ sceneId: 'scene', tokenId: 'hero' }, place);
+      return fake;
+    }
+
+    it.each([
+      ['рядом персонаж игрока', ['friend'], 200, 1],
+      ['персонаж слишком далеко', ['friend'], 2000, 0],
+      ['рядом только существо мастера', [], 200, 0],
+    ])('%s', async (_name, ownerIds, heroX, count) => {
+      const { setHits, stains } = dark(ownerIds, heroX);
+      await setHits(4);
+      expect(stains()).toHaveLength(count);
+    });
+  });
+
+  it('по размеру пятна точный урон не узнать', async () => {
+    const radiusAfter = async (left: number) => {
+      const { setHits, stains } = setup();
+      await setHits(100, 100);
+      await setHits(left, 100);
+      const [stain] = stains();
+      cleanup();
+      return stain!.radius;
+    };
+    expect(await radiusAfter(45)).toBe(await radiusAfter(30));
+    expect(await radiusAfter(45)).not.toBe(await radiusAfter(5));
+  });
+
   it('второй мастер не удваивает пятно, а здоровье в данные не попадает', async () => {
     const { api, stains, setHits } = setup();
     const second = createApi({}, { moduleId: MODULE_ID });
     Object.assign(second.api.scene, api.scene);
+    second.api.storage = api.storage;
     second.api.hooks = api.hooks;
     const stopSecond = blood.start(second.api);
     second.addToken(token, { x: 100, y: 200 });

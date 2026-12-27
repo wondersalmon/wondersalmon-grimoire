@@ -23,8 +23,8 @@ export function describeHealth({ resource, stateLabel, canSeeNumbers }: Reading)
       'aria-valuetext': `${current} из ${max}${extra}`,
     };
   }
-  return {
-    'aria-valuenow': Math.round(share * 4) * 25,
-    'aria-valuetext': stateLabel || nameDegree(share),
-  };
+  const rounded = Math.round(share * 4) * 25;
+  // Что хорошо, а что плохо для незнакомого ресурса, не знаем: «повержен» ему не подойдёт.
+  const degree = resource?.otherName ? `примерно ${rounded}%` : nameDegree(share);
+  return { 'aria-valuenow': rounded, 'aria-valuetext': stateLabel || degree };
 }

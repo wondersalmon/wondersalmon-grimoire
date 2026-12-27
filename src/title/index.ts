@@ -1,8 +1,9 @@
+import { createCaption } from '../shared/caption/caption';
 import type { Feature } from '../shared/featureRunner';
+import { watchMasters } from '../shared/masters';
 import { listen, withCleanups } from '../shared/scope';
 import type { ChatMessage } from '../shared/vttg';
 import { addCommand } from '../chat-hint/commands';
-import { createCaption } from './caption';
 import { createPin } from './pin';
 
 const COMMAND = 'титр';
@@ -21,8 +22,10 @@ export const title: Feature = {
       const caption = createCaption(api, DATA_KEY, isGM ? { onPin: () => pin.toggle() } : {});
       onStop(caption.stop);
 
-      const readText = ({ type, content, moduleData }: ChatMessage): string | null =>
-        type === 'text' && moduleData?.[api.moduleId]?.[DATA_KEY] === true
+      // Команда есть только у мастера, но отправить такое же сообщение кодом может и игрок.
+      const isMaster = watchMasters(api, onStop, () => pin.apply());
+      const readText = ({ type, content, authorId, moduleData }: ChatMessage): string | null =>
+        type === 'text' && moduleData?.[api.moduleId]?.[DATA_KEY] === true && isMaster(authorId)
           ? content.slice(0, MAX_LENGTH)
           : null;
       const pin = createPin(api, onStop, caption, (messageId) => {

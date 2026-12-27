@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
-import { pickChoice } from '../shared/look';
-import type { SettingValues } from '../sections';
+import { pickChoice, type SettingValues } from '../shared/look';
 import BossBars from './BossBars.vue';
 import type { Boss } from './bosses';
 import { bossLook } from './look';
@@ -22,7 +21,7 @@ const bosses = computed<Boss[]>(() => [
       entityName: 'Красный дракон',
       mode: 'bar',
       stateLabel: '',
-      resource: { current: health.value, max: MAX, temp: 0 },
+      resource: { current: health.value, max: MAX, temp: 0, otherName: null },
       canSeeNumbers: true,
     },
   },

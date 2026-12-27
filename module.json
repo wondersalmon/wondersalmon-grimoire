@@ -2,7 +2,7 @@
   "id": "wondersalmon-grimoire",
   "name": "Гримуар мастера",
   "version": "0.1.0",
-  "description": "Помощь мастеру за столом: титры, голосования, языки, перерыв, подсказки и быстрые действия в бою. Каждая функция включается отдельно.",
+  "description": "Берёт на себя рутину мастера. Титры и голосования на экране у всех, перерыв с паузой, речь на языках, которую поймут не все. В бою: отряд монстров одним щелчком, босс-бар, напоминания, путь за ход. Лишнее выключается. Проверен с D&D 5e (2024).",
   "icon": "tabler:book-2",
   "author": "wondersalmon",
   "manifest": "https://raw.githubusercontent.com/wondersalmon/wondersalmon-grimoire/main/module.json",
@@ -436,6 +436,33 @@
     {
       "key": "listeners",
       "label": "Служебная: кто понимает языки",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "masters",
+      "label": "Служебная: мастера этого мира",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "pinned-title",
+      "label": "Служебная: закреплённый титр",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
+      "key": "break",
+      "label": "Служебная: идущий перерыв",
       "description": "Модуль заполняет её сам. Менять не нужно.",
       "type": "string",
       "default": "",

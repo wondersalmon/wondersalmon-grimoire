@@ -9,7 +9,7 @@ export interface Feature {
 }
 
 /** Функции с общим переключателем. */
-export interface FeatureGroup {
+interface FeatureGroup {
   /** Ключ общего переключателя в module.json. Своих переключателей функций он не меняет. */
   key: string;
   features: readonly Feature[];

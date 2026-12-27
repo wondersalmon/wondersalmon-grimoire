@@ -50,8 +50,9 @@ export const turnRing: Feature = {
       let reached = { encounterId: '', round: 0, actorIds: new Set<string>() };
 
       function draw({ getToken, getSize }: TokenDecorationContext, ring: PixiGraphics): void {
-        ring.clear();
         visible.delete(ring);
+        if (ring.destroyed) return;
+        ring.clear();
         const actorId = getToken()?.actorId;
         if (!actorId) return;
         const isCurrent = api.combat.getCurrentTurn()?.actorId === actorId;
@@ -91,14 +92,7 @@ export const turnRing: Feature = {
         api.notifications.info('Вы ходите следующим', next.nameHidden ? undefined : next.actorName);
       }
 
-      const drawAll = () =>
-        rings.forEach((ring, context) => {
-          // Со сменой сцены VTTG уничтожает рисунки, но уборку украшения не вызывает.
-          if (ring.destroyed) {
-            rings.delete(context);
-            visible.delete(ring);
-          } else draw(context, ring);
-        });
+      const drawAll = () => rings.forEach((ring, context) => draw(context, ring));
 
       function refresh(): void {
         changes.value += 1;
@@ -110,6 +104,12 @@ export const turnRing: Feature = {
         id: DECORATION,
         layer: 'below',
         create(context) {
+          // Со сменой сцены VTTG уничтожает рисунки, но уборку украшения не вызывает.
+          for (const [old, ring] of rings) {
+            if (old.sceneId === context.sceneId) continue;
+            rings.delete(old);
+            visible.delete(ring);
+          }
           const ring = new context.pixi.Graphics();
           context.container.addChild(ring);
           rings.set(context, ring);

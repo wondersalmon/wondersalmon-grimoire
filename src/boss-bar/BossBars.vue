@@ -32,12 +32,25 @@ const editedId = ref<string | null>(null);
 const draft = ref('');
 const error = ref<string | null>(null);
 const inputs = useTemplateRef<HTMLInputElement[]>('inputs');
+const names = useTemplateRef<HTMLButtonElement[]>('names');
+
+/** Величину здоровья игроку не показывают: только слово. */
+const isWordOnly = ({ mode, canSeeNumbers }: NonNullable<Boss['reading']>): boolean =>
+  mode === 'text' && !canSeeNumbers;
 
 async function startRenaming({ target, name, reading }: Boss): Promise<void> {
   draft.value = name || reading?.entityName || '';
   editedId.value = target.id;
   await nextTick();
+  inputs.value?.[0]?.focus();
   inputs.value?.[0]?.select();
+}
+
+/** Закрывает поле с клавиатуры: фокус возвращается на кнопку, с которой начали. */
+async function stopRenaming({ target }: Boss): Promise<void> {
+  editedId.value = null;
+  await nextTick();
+  names.value?.find(({ dataset }) => dataset.bossId === target.id)?.focus();
 }
 
 async function run(action: Promise<unknown>): Promise<void> {
@@ -50,10 +63,11 @@ async function run(action: Promise<unknown>): Promise<void> {
 }
 
 /** Только по Enter: щелчок мимо не должен случайно открыть игрокам имя. */
-function finishRenaming({ target, name }: Boss): void {
+function finishRenaming(boss: Boss): void {
+  const { target, name } = boss;
   if (editedId.value !== target.id) return;
 
-  editedId.value = null;
+  void stopRenaming(boss);
   const newName = draft.value.trim();
   if (newName !== name) void run(props.rename(target, newName));
 }
@@ -80,14 +94,16 @@ function finishRenaming({ target, name }: Boss): void {
         aria-label="Имя босса для игроков"
         :maxlength="NAME_LIMIT"
         @keydown.stop
-        @keydown.enter="finishRenaming(boss)"
-        @keydown.esc="editedId = null"
+        @keydown.enter.prevent="finishRenaming(boss)"
+        @keydown.esc="stopRenaming(boss)"
         @blur="editedId = null"
       />
       <template v-else-if="isGM()">
         <button
+          ref="names"
           class="qol-button qol-boss__name"
           type="button"
+          :data-boss-id="boss.target.id"
           title="Задать имя, которое увидят игроки"
           @click="startRenaming(boss)"
         >
@@ -121,17 +137,17 @@ function finishRenaming({ target, name }: Boss): void {
       Здоровья не видно: оно скрыто в настройках токена, токен на другом этаже или система его не
       отдаёт
     </p>
-    <p
-      v-else-if="boss.reading?.mode === 'text' && !boss.reading.canSeeNumbers"
-      class="qol-boss__state"
-    >
+    <p v-else-if="boss.reading && isWordOnly(boss.reading)" class="qol-boss__state">
       {{ boss.reading.stateLabel }}
     </p>
+    <p v-if="isGM() && boss.reading?.resource?.otherName" class="qol-boss__hint">
+      Система не отметила здоровье. На полосе — «{{ boss.reading.resource.otherName }}»
+    </p>
     <div
-      v-else-if="boss.reading?.resource"
+      v-if="boss.reading?.resource && !isWordOnly(boss.reading)"
       class="qol-track qol-boss__track"
       role="meter"
-      aria-label="Здоровье"
+      :aria-label="boss.reading.resource.otherName ?? 'Здоровье'"
       aria-valuemin="0"
       aria-valuemax="100"
       v-bind="describeHealth(boss.reading)"

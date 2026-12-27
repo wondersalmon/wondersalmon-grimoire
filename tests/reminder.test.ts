@@ -45,6 +45,7 @@ const NOTICE = 'Напоминание: ogre: Щит спадает';
 
 let stop = () => {};
 afterEach(() => {
+  sessionStorage.clear();
   stop();
   stop = () => {};
   vi.useRealTimers();
@@ -379,6 +380,20 @@ describe('напоминание', () => {
     setEncounter(encounter(1, 3));
     await flushPromises();
     expect(stored.size).toBe(0);
+  });
+
+  it('сработавшее и не удалённое молчит и после перезагрузки страницы', async () => {
+    const { api, setEncounter, notices } = await setup({ stored: [saved()] });
+    const remove = api.storage.delete;
+    api.storage.delete = () => Promise.reject(new Error('Нет связи'));
+    setEncounter(encounter(0, 2));
+    await flushPromises();
+    stop();
+    notices.length = 0;
+    stop = reminder.start(api);
+    await flushPromises();
+    expect(notices).toEqual(['Не удалось убрать напоминание: Нет связи']);
+    api.storage.delete = remove;
   });
 
   it('не удалилось: остаётся в списке, и убрать можно снова', async () => {

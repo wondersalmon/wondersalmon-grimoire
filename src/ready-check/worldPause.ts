@@ -1,6 +1,7 @@
 import { watch } from 'vue';
 
 import type { ModuleApi } from '../shared/vttg';
+import { tabMemory } from '../shared/tabMemory';
 import { getWorldStore } from '../shared/worldStore';
 
 /** Через столько миллисекунд без ответа предупреждаем мастера. */
@@ -42,8 +43,8 @@ export function createWorldPause(api: ModuleApi) {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const isPaused = () => store?.isGamePaused === true;
-  const holder = () => sessionStorage.getItem(key);
-  const forget = () => sessionStorage.removeItem(key);
+  const holder = () => tabMemory.load(key);
+  const forget = () => tabMemory.forget(key);
 
   function warn(): void {
     if (wanted === true) {
@@ -128,11 +129,15 @@ export function createWorldPause(api: ModuleApi) {
       if (!store) return;
       // Мир уже стоит, и не из-за нас: это пауза мастера.
       if (isPaused() && expected === null && holder() === null) return;
-      sessionStorage.setItem(key, breakId);
+      tabMemory.save(key, breakId);
       wanted = true;
       settle();
     },
     end,
+    /** Перерыв сменил другой, начатый в ту же секунду: наша пауза теперь его. */
+    handOver(breakId: string, nextId: string): void {
+      if (holder() === breakId) tabMemory.save(key, nextId);
+    },
     /** Снимает паузу перерыва, которого больше нет. */
     releaseLost(currentId: string | undefined): void {
       const lost = holder();

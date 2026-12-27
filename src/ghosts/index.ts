@@ -10,10 +10,12 @@ import type {
   TokenDecorationContext,
   WorldEntity,
 } from '../shared/vttg';
+import { isRecord } from '../shared/guards';
+import { findExit, findObstacles, toEye } from '../shared/sight';
+import { trackTokens } from '../shared/tokenContexts';
 import { hasOwner } from '../shared/turnOrder';
 import { drawGhost } from './drawing';
 import { type Clock, createGhostMemory, type Place } from './memory';
-import { findExit, findObstacles } from './sight';
 
 const ID = 'ghosts';
 const GONE = 'ghosts:gone';
@@ -27,11 +29,14 @@ const SAMPLE_MS = 100;
  * просто перестаёт его присылать. Отличает мастер и сообщает, кого забыть.
  */
 function helpPlayers(api: ModuleApi, onStop: (cleanup: () => void) => void): void {
+  /** Скрыты ли токены открытой сцены. */
   const hidden = new Map<string, boolean>();
-  const tokens = new Map<string, TokenDecorationContext>();
+  let shownSceneId = '';
   const announce = (tokenId: string) => api.socket.emit(GONE, { tokenId });
 
-  function check({ tokenId, getToken }: TokenDecorationContext): void {
+  function check({ sceneId, tokenId, getToken }: TokenDecorationContext): void {
+    if (sceneId !== shownSceneId) hidden.clear();
+    shownSceneId = sceneId;
     const token = getToken();
     if (!token) return;
     const isHidden = token.hidden === true;
@@ -58,8 +63,8 @@ function helpPlayers(api: ModuleApi, onStop: (cleanup: () => void) => void): voi
     for (const context of tokens.values()) {
       const place = context.getToken();
       if (context.sceneId !== sceneId || !place || (place.floorId ?? 'base') !== floorId) continue;
-      const half = context.getSize() / 2;
-      const eye = { x: place.x + half, y: place.y + half };
+      const eye = toEye(context);
+      if (!eye) continue;
       for (const userId of context.getEntity()?.ownerIds ?? []) {
         if (userId) viewers.set(userId, [...(viewers.get(userId) ?? []), eye]);
       }
@@ -76,23 +81,13 @@ function helpPlayers(api: ModuleApi, onStop: (cleanup: () => void) => void): voi
     });
   }
 
-  api.canvas.registerTokenDecoration({
-    id: ID,
-    create(context) {
-      tokens.set(context.tokenId, context);
-      check(context);
-      return () => {
-        if (tokens.get(context.tokenId) === context) tokens.delete(context.tokenId);
-      };
-    },
-    update: check,
-  });
-  onStop(() => api.canvas.unregisterTokenDecoration(ID));
+  const tokens = trackTokens(api, onStop, ID, { onCreate: check, onUpdate: check });
 
   listen(api, onStop, 'token:moved', announceExit);
   listen(api, onStop, 'token:deleted', (_sceneId, tokenId) => {
-    // О скрытии уже сообщили, а скрытый с самого начала токен игроки не видели.
-    if (!hidden.get(tokenId)) announce(tokenId);
+    // О скрытии уже сообщили, а скрытый с самого начала токен игроки не видели. Про
+    // незнакомый не знаем, видели ли его: молчим.
+    if (hidden.get(tokenId) === false) announce(tokenId);
     hidden.delete(tokenId);
   });
 }
@@ -114,7 +109,7 @@ function isDrawn({ container }: TokenDecorationContext): boolean | null {
 
 function showGhosts(api: ModuleApi, onStop: (cleanup: () => void) => void): void {
   const memory = createGhostMemory();
-  const tokens = new Map<string, TokenDecorationContext>();
+  const tokens = trackTokens(api, onStop, ID);
   const layers = new Map<CanvasLayerContext, PixiGraphics>();
   let sceneId: string | null = null;
   let drawn = '';
@@ -174,17 +169,6 @@ function showGhosts(api: ModuleApi, onStop: (cleanup: () => void) => void): void
     redraw();
   }
 
-  api.canvas.registerTokenDecoration({
-    id: ID,
-    create(context) {
-      tokens.set(context.tokenId, context);
-      return () => {
-        if (tokens.get(context.tokenId) === context) tokens.delete(context.tokenId);
-      };
-    },
-  });
-  onStop(() => api.canvas.unregisterTokenDecoration(ID));
-
   api.canvas.registerLayer({
     id: ID,
     level: 'above-fog',
@@ -202,7 +186,7 @@ function showGhosts(api: ModuleApi, onStop: (cleanup: () => void) => void): void
 
   onStop(
     api.socket.on(GONE, (payload) => {
-      const tokenId = (payload as { tokenId?: unknown } | null)?.tokenId;
+      const tokenId = isRecord(payload) && payload.tokenId;
       if (typeof tokenId !== 'string') return;
       memory.forget(tokenId);
       redraw();
@@ -211,7 +195,7 @@ function showGhosts(api: ModuleApi, onStop: (cleanup: () => void) => void): void
 
   onStop(
     api.socket.on(EXIT, (payload) => {
-      const { tokenId, x, y } = (payload ?? {}) as Record<string, unknown>;
+      const { tokenId, x, y } = isRecord(payload) ? payload : {};
       if (typeof tokenId !== 'string' || !Number.isFinite(x) || !Number.isFinite(y)) return;
       memory.setExit(tokenId, { x: x as number, y: y as number }, Date.now());
       redraw();

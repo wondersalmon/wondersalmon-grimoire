@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ghosts } from '../src/ghosts';
-import { findExit, findObstacles } from '../src/ghosts/sight';
+import { findExit, findObstacles, isSeen } from '../src/shared/sight';
 import type { Encounter } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
@@ -455,5 +455,31 @@ describe('где враг скрылся', () => {
     expect(exit({ x: 150, y: 0 }, [{ ...wall, type: 'door', doorState: 'closed' }])).not.toBeNull();
     const corner = { points: [100, -90, 100, -50, 100, 50], blocksVision: true };
     expect(exit({ x: 150, y: 0 }, [corner])).not.toBeNull();
+  });
+});
+
+describe('что знает мастер', () => {
+  it('об удалении незнакомого токена игрокам не сообщает', () => {
+    const { emit, calls, put } = setup({ isGM: true });
+    emit('token:deleted', 'scene', RAT);
+    expect(calls).toEqual([]);
+    put();
+    emit('token:deleted', 'scene', RAT);
+    expect(calls).toEqual([['socket.emit', GONE, { tokenId: RAT }]]);
+  });
+});
+
+describe('видимость места', () => {
+  it('зависит от дальности и стен', () => {
+    const place = { x: 200, y: 0 };
+    const eye = { x: 0, y: 0 };
+    const wall = [
+      { x: 100, y: -50 },
+      { x: 100, y: 50 },
+    ] as const;
+    expect(isSeen(place, [eye], [], 50)).toBe(true);
+    expect(isSeen(place, [eye], [wall], 50)).toBe(false);
+    expect(isSeen(place, [eye], [], 10)).toBe(false);
+    expect(isSeen(place, [], [], 50)).toBe(false);
   });
 });

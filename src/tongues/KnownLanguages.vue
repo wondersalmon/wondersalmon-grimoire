@@ -13,7 +13,7 @@ const checked = ref([...props.knownIds]);
 </script>
 
 <template>
-  <form class="qol-tongues-known" @submit.prevent="onSave(checked)">
+  <form class="qol-tongues-known" @submit.prevent="onSave([...checked])">
     <label v-for="{ id, label } in languages" :key="id">
       <input v-model="checked" type="checkbox" :value="id" />
       {{ label }}

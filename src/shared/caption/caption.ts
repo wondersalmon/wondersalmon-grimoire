@@ -1,11 +1,11 @@
 import { shallowRef } from 'vue';
 
-import { watchChoice } from '../shared/look';
-import { withCleanups } from '../shared/scope';
-import type { ModuleApi } from '../shared/vttg';
-import { addToOverlay } from '../shared/sceneOverlay';
+import { watchChoice } from '../look';
+import { withCleanups } from '../scope';
+import type { ModuleApi } from '../vttg';
+import { addToOverlay } from '../sceneOverlay';
 import { titleLook } from './look';
-import TitleCard from './TitleCard.vue';
+import CaptionCard from './CaptionCard.vue';
 
 /** Столько миллисекунд гаснет закреплённая надпись, когда её отпустили. */
 export const FADE = 600;
@@ -51,7 +51,7 @@ export function createCaption(api: ModuleApi, id: string, options: CaptionOption
       addToOverlay(api, {
         id,
         order: 0,
-        component: TitleCard,
+        component: CaptionCard,
         props: { title: shown, place, onPin, ...look },
       }),
     );

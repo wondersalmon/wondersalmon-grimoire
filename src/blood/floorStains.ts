@@ -84,6 +84,7 @@ export function createFloorStains(
     for (const [seed, { stain, until }] of own) {
       if (until < Date.now() || (stain && savedSeeds.has(seed))) own.delete(seed);
     }
+    if (own.size === 0) edits.delete(`${sceneId}/${floorId}`);
     const added = [...own.values()].flatMap(({ stain }) => stain ?? []);
     return [...saved.filter(({ seed }) => !own.has(seed)), ...added];
   }
@@ -163,7 +164,9 @@ export function createFloorStains(
 
   /** Записи идут по очереди: каждая правит результат предыдущей. */
   function enqueue<Result>(task: () => Promise<Result>): Promise<Result | undefined> {
-    const result = queue.then(task).catch((error: unknown) => {
+    // Функцию могли выключить, пока запись ждала очереди.
+    const run = async () => (isStopped ? undefined : task());
+    const result = queue.then(run).catch((error: unknown) => {
       console.error(`[${moduleId}] Сбой пятен крови`, error);
       return undefined;
     });

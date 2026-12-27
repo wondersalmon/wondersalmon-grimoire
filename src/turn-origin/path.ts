@@ -1,3 +1,4 @@
+import { isRecord } from '../shared/guards';
 import type { GridSettings, Point } from '../shared/vttg';
 
 /** Цвета самого VTTG на пути до скорости; жёлтый и красный — с «Рывком» и дальше. */
@@ -15,9 +16,6 @@ export interface Cell extends Point {
   /** Докуда хватило скорости. `null` — скорость неизвестна. */
   color: number | null;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
 
 /**
  * Скорость в клетках сцены. Поля `system` у каждой системы свои, мы знаем только D&D 5e;

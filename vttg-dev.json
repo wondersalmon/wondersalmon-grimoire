@@ -1,12 +1,13 @@
 {
   "module": "dist/wondersalmon-grimoire",
   "world": "Grimoire test",
-  "gm": "Administrator",
-  "player": "Игрок",
+  "gm": "Агент-мастер",
+  "player": "Агент-игрок",
   "scenarios": [
     "tests/world/table.mjs",
     "tests/world/combat.mjs",
     "tests/world/sight.mjs",
-    "tests/world/desk.mjs"
+    "tests/world/desk.mjs",
+    "tests/world/trust.mjs"
   ]
 }

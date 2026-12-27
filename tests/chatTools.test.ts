@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatToJournal } from '../src/chat-to-journal';
 import { hasText, toNoteLine, toPlainText } from '../src/chat-to-journal/noteText';
 import { title } from '../src/title';
-import { FADE } from '../src/title/caption';
-import type { ChatMessage } from '../src/shared/vttg';
+import { FADE } from '../src/shared/caption/caption';
+import type { ChatMessage, SettingValue } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
 const DURATION = 7000;
@@ -21,7 +21,8 @@ afterEach(() => {
 
 describe('титр', () => {
   function setup(isGM = true) {
-    const fake = createApi({}, { isGM });
+    const settings: Record<string, SettingValue> = { masters: '["gm"]' };
+    const fake = createApi(settings, { isGM });
     const stopTitle = title.start(fake.api);
     const overlay = mount(fake.slots.get('scene:overlay')!);
     stop = () => {
@@ -30,7 +31,13 @@ describe('титр', () => {
     };
     const run = (argumentsText: string) => fake.commands.get('титр')!.run({ argumentsText });
     const shown = () => document.querySelector('.qol-title')?.textContent.trim();
-    return { ...fake, run, shown };
+    /** Настройку мира сменил мастер. */
+    const save = async (key: string, value: SettingValue) => {
+      settings[key] = value;
+      fake.change(key, value);
+      await nextTick();
+    };
+    return { ...fake, run, shown, settings, save };
   }
 
   it('показывает надпись и гасит её сам', async () => {
@@ -67,7 +74,7 @@ describe('титр', () => {
   it('снимает подписки на оформление и при сбое запуска', () => {
     const { api, subscriptions } = createApi();
     const stopTitle = title.start(api);
-    expect(subscriptions()).toBe(5);
+    expect(subscriptions()).toBe(7);
     stopTitle();
     expect(subscriptions()).toBe(0);
 
@@ -133,15 +140,17 @@ describe('титр', () => {
 
   describe('закрепление', () => {
     const pin = () => document.querySelector<HTMLButtonElement>('.qol-title__pin');
-    const sent = (calls: unknown[][]) =>
-      calls
-        .filter(([name, event]) => name === 'socket.emit' && event === 'title:pin')
-        .map((it) => it[2]);
     const moduleData = { 'wondersalmon-grimoire': { title: true } };
-    const message = { id: 'm1', type: 'text', content: 'Глава первая', moduleData } as never;
+    const message = {
+      id: 'm1',
+      type: 'text',
+      content: 'Глава первая',
+      authorId: 'gm',
+      moduleData,
+    } as const;
 
     it('кнопка мастера оставляет титр у всех, второй щелчок гасит', async () => {
-      const { run, shown, calls } = setup();
+      const { run, shown, settings } = setup();
       run('Глава первая');
       await nextTick();
       pin()!.click();
@@ -149,19 +158,17 @@ describe('титр', () => {
       await nextTick();
       expect(shown()).toBe('Глава первая');
       expect(pin()!.getAttribute('aria-pressed')).toBe('true');
+      expect(settings['pinned-title']).toBe('message-1');
 
       pin()!.click();
       vi.advanceTimersByTime(FADE);
       await nextTick();
       expect(shown()).toBeUndefined();
-      expect(sent(calls)).toEqual([
-        { id: 'message-1', isPinned: true },
-        { id: 'message-1', isPinned: false },
-      ]);
+      expect(settings['pinned-title']).toBe('');
     });
 
     it('у игрока кнопки нет, а погасший титр возвращается из чата', async () => {
-      const { emit, messages, receive, shown } = setup(false);
+      const { emit, messages, save, shown } = setup(false);
       messages.push(message);
       emit('chat:message', message);
       await nextTick();
@@ -170,58 +177,80 @@ describe('титр', () => {
       await nextTick();
       expect(shown()).toBeUndefined();
 
-      receive('title:pin', { id: 'm1', isPinned: true });
-      await nextTick();
+      await save('pinned-title', 'm1');
       expect(shown()).toBe('Глава первая');
-      receive('title:pin', { id: 'm1', isPinned: false });
+      await save('pinned-title', '');
       vi.advanceTimersByTime(FADE);
       await nextTick();
       expect(shown()).toBeUndefined();
-      // Запоздалый ответ вошедшему не закрепляет его снова.
-      receive('title:pin', { id: 'm1', isPinned: true });
-      await nextTick();
-      expect(shown()).toBeUndefined();
     });
 
-    it('не показывает того, чего нет в чате', async () => {
-      const { messages, receive, shown } = setup(false);
-      messages.push({ id: 'plain', type: 'text', content: 'Обычное' } as never);
-      receive('title:pin', { id: 'plain', isPinned: true });
-      receive('title:pin', { id: 'missing', isPinned: true });
-      receive('title:pin', null);
-      await nextTick();
+    it('показывает только титры мастеров, которые есть в чате', async () => {
+      const { messages, save, shown } = setup(false);
+      messages.push({ ...message, id: 'plain', moduleData: undefined });
+      messages.push({ ...message, id: 'fake', authorId: 'bard' });
+      for (const id of ['plain', 'fake', 'missing', '']) await save('pinned-title', id);
       expect(shown()).toBeUndefined();
+      // Мастер вошёл, и его имя появилось в списке позже титра.
+      await save('pinned-title', 'fake');
+      await save('masters', '["gm","bard"]');
+      expect(shown()).toBe('Глава первая');
     });
 
     it('новый титр сменяет закреплённый и отпускает его у всех', async () => {
-      const { run, shown, calls } = setup();
+      const { run, shown, settings } = setup();
       run('Первый');
       await nextTick();
       pin()!.click();
       run('Второй');
       await nextTick();
       expect(shown()).toBe('Второй');
-      expect(sent(calls).at(-1)).toEqual({ id: 'message-1', isPinned: false });
+      expect(settings['pinned-title']).toBe('');
       vi.advanceTimersByTime(DURATION);
       await nextTick();
       expect(shown()).toBeUndefined();
     });
 
-    it('вошедший спрашивает о закреплённом титре, остальные отвечают', async () => {
-      const { run, calls, receive } = setup();
-      expect(calls).toContainEqual(['socket.emit', 'title:ask', { userId: USER_ID }]);
-      receive('title:ask', { userId: 'guest' });
-      expect(sent(calls)).toEqual([]);
+    it('отказ сервера возвращает всё как было', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { run, api, notices, shown } = setup();
+      run('Глава первая');
+      await nextTick();
+      api.settings.set = async () => {
+        throw new Error('Нет связи');
+      };
+      pin()!.click();
+      await flushPromises();
+      expect(notices.at(-1)).toContain('Закрепление титра не сохранилось');
+      vi.advanceTimersByTime(FADE);
+      await nextTick();
+      expect(shown()).toBeUndefined();
+      vi.restoreAllMocks();
+    });
+
+    it('открепить не вышло: титр остаётся и у мастера', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { run, api, shown } = setup();
       run('Глава первая');
       await nextTick();
       pin()!.click();
-      receive('title:ask', { userId: 'guest' });
-      expect(calls.at(-1)).toEqual([
-        'socket.emit',
-        'title:pin',
-        { id: 'message-1', isPinned: true },
-        { to: ['guest'] },
-      ]);
+      await flushPromises();
+      api.settings.set = () => Promise.reject(new Error('Нет связи'));
+      pin()!.click();
+      await flushPromises();
+      vi.advanceTimersByTime(FADE);
+      await nextTick();
+      expect(shown()).toContain('Глава первая');
+      vi.restoreAllMocks();
+    });
+
+    it('удалённый титр отпускает', async () => {
+      const { run, emit, settings } = setup();
+      run('Глава первая');
+      await nextTick();
+      pin()!.click();
+      emit('chat:message-deleted', 'message-1');
+      expect(settings['pinned-title']).toBe('');
     });
   });
 
@@ -232,7 +261,11 @@ describe('титр', () => {
     emit('chat:message', { id: '1', type: 'text', content: 'Обычное сообщение' });
     await nextTick();
     expect(shown()).toBeUndefined();
-    emit('chat:message', { id: '2', type: 'text', content: 'Глава первая', moduleData });
+    const titled = { id: '2', type: 'text', content: 'Глава первая', moduleData } as const;
+    emit('chat:message', { ...titled, authorId: 'bard' });
+    await nextTick();
+    expect(shown()).toBeUndefined();
+    emit('chat:message', { ...titled, authorId: 'gm' });
     await nextTick();
     expect(shown()).toBe('Глава первая');
   });
@@ -348,6 +381,72 @@ describe('из чата в журнал', () => {
     notes[0] = { ...notes[0]!, pages: [{ ...notes[0]!.pages[0]!, content: 'Своё' }] };
     await save(message('Мельница'));
     expect(notes[0]!.pages[0]!.content).toMatch(/^Своё[^]*Мельница$/);
+  });
+
+  it('после выключения то, что ждало очереди, не пишет и говорит об этом', async () => {
+    const { action, notes, notices } = setup();
+    void action.run({ message: message('Раз') });
+    void action.run({ message: message('Два') });
+    await vi.advanceTimersByTimeAsync(10);
+    stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(notes[0]!.pages[0]!.content).not.toContain('Два');
+    expect(notices.at(-1)).toContain('Сообщение не сохранилось');
+  });
+
+  it('запись удалили сразу после сохранения: следующее сообщение создаёт новую', async () => {
+    const { save, notes } = setup();
+    await save(message('Раз'));
+    notes.length = 0;
+    await save(message('Два'));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.pages[0]!.content).toMatch(/^[^\n]*Два$/);
+  });
+
+  it('строку, удалённую сразу после сохранения, следующая не возвращает', async () => {
+    const { save, notes } = setup();
+    await save(message('Раз'));
+    const before = notes[0]!;
+    await save(message('Два'));
+    notes[0] = before;
+    await save(message('Три'));
+    expect(notes[0]!.pages[0]!.content).toMatch(/Раз[^]*Три$/);
+    expect(notes[0]!.pages[0]!.content).not.toContain('Два');
+  });
+
+  function openTwoTabs() {
+    const first = createApi();
+    const second = createApi();
+    const stops = [chatToJournal.start(first.api), chatToJournal.start(second.api)];
+    stop = () => stops.forEach((it) => it());
+    const press = async (fake: typeof first, text: string) => {
+      const done = fake.messageActions.get('to-journal')!.run({ message: message(text) });
+      await vi.advanceTimersByTimeAsync(5000);
+      await done;
+    };
+    const linesOf = ({ notes }: typeof first) =>
+      notes[0]!.pages[0]!.content!.split('\n\n').map((it) => it.split(': ')[1]);
+    return { first, second, press, linesOf };
+  }
+
+  it('вторая вкладка, отставшая на две строки, их не затирает', async () => {
+    const { first, second, press, linesOf } = openTwoTabs();
+    await press(first, 'Раз');
+    second.notes.push(structuredClone({ ...first.notes[0]! }));
+    await press(first, 'Два');
+    await press(first, 'Три');
+    await press(second, 'Четыре');
+    expect(linesOf(second)).toEqual(['Раз', 'Два', 'Три', 'Четыре']);
+  });
+
+  it('вторая вкладка дописывает к строке, которую её журнал ещё не показал', async () => {
+    const { first, second, press, linesOf } = openTwoTabs();
+    await press(first, 'Раз');
+    second.notes.push(structuredClone({ ...first.notes[0]! }));
+    await press(second, 'Два');
+    // Первая вкладка о «Два» ещё не знает, но затереть его не должна.
+    await press(first, 'Три');
+    expect(linesOf(first)).toEqual(['Раз', 'Два', 'Три']);
   });
 
   describe('стол отстаёт от сервера', () => {

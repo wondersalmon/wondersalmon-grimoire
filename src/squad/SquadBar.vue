@@ -122,10 +122,10 @@ function onType(choice: SquadChoice, event: Event): void {
 </template>
 
 <style>
-/* Над панелью быстрых действий VTTG. */
+/* Над быстрыми ячейками VTTG и панелью выделенного токена: вместе они занимают 105 px. */
 .qol-squad {
   position: fixed;
-  bottom: 84px;
+  bottom: 113px;
   left: 50%;
   /* Готовить отряд можно и на паузе. Пауза VTTG — 3100, интерфейс стола — от 3200. */
   z-index: 3150;
@@ -148,10 +148,22 @@ function onType(choice: SquadChoice, event: Event): void {
   }
 }
 
-/* Здесь панель быстрых действий в два ряда. */
+/* Перерыв и голосование стоят там же, где теперь плашка: на время расстановки они выше. */
+body:has(.qol-squad) :is(.qol-break, .qol-poll) {
+  margin-bottom: 32px;
+}
+
+/* Здесь быстрые ячейки в два ряда, и с панелью токена выходит 147 px. */
 @media (width < 1280px) {
   .qol-squad {
-    bottom: 126px;
+    bottom: 155px;
+  }
+}
+
+/* В низком окне они ушли бы под верхнюю полосу стола. */
+@media (width < 1280px) and (height >= 640px) {
+  body:has(.qol-squad) :is(.qol-break, .qol-poll) {
+    margin-bottom: 90px;
   }
 }
 

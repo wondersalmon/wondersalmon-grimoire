@@ -2,6 +2,9 @@ import { type ShallowRef, shallowRef } from 'vue';
 
 import type { ModuleApi, SettingValue } from './vttg';
 
+/** Значения настроек по ключам из module.json. */
+export type SettingValues = Readonly<Record<string, SettingValue | undefined>>;
+
 /**
  * Варианты настройки-списка: значение из module.json → то, что с ним делает код.
  * Первый вариант — по умолчанию.
