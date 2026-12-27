@@ -1,6 +1,16 @@
 // Раздел «Боевая магия» в настоящем мире. Как запускать — в README.md этой папки.
 import { setTimeout as delay } from 'node:timers/promises';
-import { count, creature, isDrawn, placeOf, shows, textOf, withTable } from './stage.mjs';
+import {
+  count,
+  creature,
+  isDrawn,
+  listCopies,
+  pickFromList,
+  placeOf,
+  shows,
+  textOf,
+  withTable,
+} from './stage.mjs';
 
 export const timeout = 200;
 
@@ -186,10 +196,7 @@ export default (table) =>
       await clear('кнопка убрала пятна');
 
       // Отряд: пункт меню в списке существ, щелчок по карте, бой
-      const copies = (user = gm) =>
-        user.eval(`globalThis.__VTTHost['@/stores/worldStore'].useWorldStore().currentWorld.creatures
-        .filter(({ name }) => /^\\[тест\\] Вожак \\d+$/.test(name))
-        .map(({ id, name, system }) => ({ id, name, max: system.hitPoints.max }))`);
+      const copies = (user = gm) => listCopies(user, '[тест] Вожак');
       onTidy('отряд', async ({ gm: master }) => {
         for (const { id } of await copies(master)) await master.call('creatures.remove', id);
       });
@@ -202,16 +209,7 @@ export default (table) =>
       });
       await eventually('новое имя в списке', () => shows(gm, '[тест] Вожак'), Boolean);
       const openSquad = async () => {
-        const [x, y] = await gm.eval(`(() => {
-        const names = [...document.querySelectorAll('h3')].filter(
-          (it) => it.textContent.trim() === '[тест] Вожак' && it.offsetParent,
-        );
-        const { left, top } = names.at(-1).getBoundingClientRect();
-        return [Math.round(left + 20), Math.round(top + 10)];
-      })()`);
-        await gm.click(x, y, 'right');
-        await delay(500);
-        await gm.press('Поставить отряд');
+        await pickFromList(gm, '[тест] Вожак', 'Поставить отряд');
         await eventually(
           'плашка отряда открыта',
           () => count(gm, '.qol-squad'),

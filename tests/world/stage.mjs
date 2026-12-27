@@ -18,7 +18,12 @@ export const creature = (current, max = 20) => ({
  * Готовит стол, проводит сценарий и убирает за собой: токены, участников, сообщения чата.
  * На сцене герой игрока и две крысы, все в 200 точках друг от друга.
  */
-export async function withTable({ gm, player, fixture, check, eventually }, play) {
+export async function withTable(
+  { gm, player, fixture, check, eventually },
+  play,
+  /** Секунд на сам сценарий. Держите меньше его `timeout`: остаток уйдёт на уборку. */
+  playLimit = PLAY_LIMIT,
+) {
   const before = await gm.state();
   // До первого изменения в мире: иначе уборка завершила бы чужой бой.
   if (before.combat?.isActive) {
@@ -114,8 +119,8 @@ export async function withTable({ gm, player, fixture, check, eventually }, play
       onTidy: (what, action) => extraTidy.push([what, action]),
     });
     const timer = new AbortController();
-    const limit = delay(PLAY_LIMIT * 1000, undefined, { signal: timer.signal }).then(() => {
-      throw new Error(`Сценарий не уложился в ${PLAY_LIMIT} с`);
+    const limit = delay(playLimit * 1000, undefined, { signal: timer.signal }).then(() => {
+      throw new Error(`Сценарий не уложился в ${playLimit} с`);
     });
     try {
       await Promise.race([work, limit]);
@@ -208,4 +213,111 @@ export async function placeOf(user, tokenId) {
   const { tokens } = await user.state();
   const { x, y } = tokens.find(({ id }) => id === tokenId) ?? {};
   return [x, y].join();
+}
+
+/** Правая кнопка по существу в открытом списке «Существа» и пункт его меню. */
+export async function pickFromList(gm, name, item) {
+  const [x, y] = await gm.eval(`(() => {
+    const names = [...document.querySelectorAll('h3')].filter(
+      (it) => it.textContent.trim() === ${json(name)} && it.offsetParent,
+    );
+    const { left, top } = names.at(-1).getBoundingClientRect();
+    return [Math.round(left + 20), Math.round(top + 10)];
+  })()`);
+  await gm.click(x, y, 'right');
+  await delay(500);
+  await gm.press(item);
+}
+
+/** Копии существа с номерами: «Имя 1», «Имя 2». Списка существ в API нет, берём стор. */
+export const listCopies = (gm, name) =>
+  gm.eval(`globalThis.__VTTHost['@/stores/worldStore'].useWorldStore().currentWorld.creatures
+    .filter((it) => it.name.replace(/ \\d+$/, '') === ${json(name)} && it.name !== ${json(name)})
+    .map(({ id, name, system }) => ({ id, name, max: system.hitPoints.max }))`);
+
+/** Выполняется на странице: обходит всё, что стол нарисовал на сцене. */
+async function readCanvas(tokenId) {
+  const { api } = globalThis.__vttgBridge;
+  const id = `probe-canvas-${Math.random().toString(36).slice(2)}`;
+  const root = await new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(new Error(`Токена ${tokenId} нет на экране`)), 3000);
+    api.canvas.registerTokenDecoration({
+      id,
+      create(context) {
+        if (context.tokenId === tokenId) {
+          setTimeout(() => {
+            let node = context.container;
+            if (node.destroyed || !node.parent) return;
+            while (node.parent) node = node.parent;
+            clearTimeout(timer);
+            done(node);
+          }, 50);
+        }
+        return () => {};
+      },
+      update() {},
+    });
+  }).finally(() => api.canvas.unregisterTokenDecoration(id));
+
+  const texts = [];
+  const shapes = [];
+  const visit = (node) => {
+    if (!node.visible) return;
+    if (typeof node.text === 'string' && node.text) texts.push(node.text);
+    const colors = (node.context?.instructions ?? []).map(({ data }) => data?.style?.color);
+    if (colors.length > 0) {
+      const { x, y, width, height } = node.getLocalBounds();
+      shapes.push({ colors: [...new Set(colors)], x, y, width, height });
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(root);
+  return { texts, shapes };
+}
+
+/**
+ * Что нарисовано на сцене: надписи и фигуры с цветами и границами. Нужно для рисунков
+ * вне токена: `look` видит только его украшения. `tokenId` — любой видимый участнику токен.
+ */
+export const canvasOf = (user, tokenId) => user.eval(`await (${readCanvas})(${json(tokenId)})`);
+
+/** Фигуры этого цвета, самое левое место первым. */
+export const shapesOf = async (user, tokenId, color) =>
+  (await canvasOf(user, tokenId)).shapes
+    .filter(({ colors }) => colors.includes(color))
+    .sort((a, b) => a.x - b.x);
+
+/** Открывает окно настроек модуля. Своих настроек чужому модулю VTTG не даёт, поэтому через окно. */
+export async function openSettings(gm) {
+  if ((await count(gm, '.qol-settings')) > 0) return;
+  if ((await gm.labels('Гримуар мастера')).length === 0) await gm.press('Настройки');
+  await gm.press('Гримуар мастера');
+  await gm.wait(`document.querySelector('.qol-settings')`, 5);
+}
+
+export async function closeSettings(gm) {
+  if ((await count(gm, '.qol-settings')) > 0) await gm.key('Escape');
+  await gm.wait(`!document.querySelector('.qol-settings')`, 5);
+}
+
+/**
+ * Включает или выключает функцию. `onBefore` получает прежнее значение до переключения:
+ * уборку записывают в нём, чтобы сбой посередине не оставил настройку изменённой.
+ */
+export async function setFeature(gm, tab, name, value, onBefore) {
+  const field = `document.querySelector('.qol-switch[aria-label=${json(name)}]')`;
+  await openSettings(gm);
+  await gm.press(tab);
+  await delay(300);
+  const before = await gm.eval(`${field}?.checked ?? null`);
+  if (before === null) throw new Error(`Нет переключателя «${name}»: его подраздел выключен`);
+  onBefore?.(before);
+  if (before !== value) {
+    await gm.eval(`${field}.click()`);
+    // Щелчок меняет поле сразу, а при отказе сервера оно возвращается к прежнему.
+    await delay(1000);
+    if ((await gm.eval(`${field}?.checked`)) !== value)
+      throw new Error(`Настройка «${name}» не сохранилась`);
+  }
+  await closeSettings(gm);
 }
