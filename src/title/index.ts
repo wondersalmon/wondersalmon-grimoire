@@ -57,7 +57,7 @@ export const title: Feature = {
             // Только вид в чате. Надпись на экране берёт текст сообщения.
             blocks: [{ icon: 'tabler:movie', title: 'Титр', rows: [{ name: text }] }],
           });
-          if (messageId === null) return 'Сообщение не отправилось';
+          return messageId === null ? 'Сообщение не отправилось' : undefined;
         },
       });
     }),

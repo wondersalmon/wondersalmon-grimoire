@@ -36,7 +36,7 @@ export const poll: Feature = {
           }
           const question = parseQuestion(argumentsText);
           if (typeof question === 'string') return question;
-          if (!sendPoll(api, question)) return 'Сообщение не отправилось';
+          return sendPoll(api, question) ? undefined : 'Сообщение не отправилось';
         },
       });
     }),
