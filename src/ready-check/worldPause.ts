@@ -1,7 +1,7 @@
 import { watch } from 'vue';
 
 import type { ModuleApi } from '../shared/vttg';
-import { getWorldStore } from '../worldStore';
+import { getWorldStore } from '../shared/worldStore';
 
 /** Через столько миллисекунд без ответа предупреждаем мастера. */
 export const PAUSE_TIMEOUT = 3000;

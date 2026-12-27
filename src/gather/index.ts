@@ -3,9 +3,9 @@ import { reportFailure } from '../shared/report';
 import { withCleanups } from '../shared/scope';
 import type { CanvasLayerContext } from '../shared/vttg';
 import { trackSelection } from '../shared/selection';
-import { markTeleport } from '../teleports';
-import { createTokenMover } from '../tokenMover';
-import { findPlaces } from './places';
+import { markTeleport } from '../shared/teleports';
+import { createTokenMover } from '../shared/tokenMover';
+import { findPlaces } from '../shared/places';
 
 /**
  * Пункт мастера в меню карты «Собрать выделенных сюда»: токены встают рядом на

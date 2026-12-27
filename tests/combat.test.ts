@@ -16,7 +16,7 @@ import {
   WITHIN_SPEED,
 } from '../src/turn-origin/path';
 import { turnRing } from '../src/turn-ring';
-import { findNextEntry } from '../src/turnOrder';
+import { findNextEntry } from '../src/shared/turnOrder';
 import type { CombatEntry, Encounter } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 

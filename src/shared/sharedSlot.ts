@@ -7,6 +7,7 @@ import {
   shallowRef,
 } from 'vue';
 
+import { LOG_TAG } from './report';
 import type { ModuleApi } from './vttg';
 
 /** Вклад одного модуля в общее место интерфейса. */
@@ -32,8 +33,8 @@ interface SharedSlot {
 
 declare global {
   /**
-   * Общие места модулей репозитория. Лежат на странице, потому что код у каждого
-   * модуля свой. Меняете форму записи — смените и имя: у модулей разные версии.
+   * Общие места этого и других модулей автора. Лежат на странице, потому что код у
+   * каждого модуля свой. Меняете форму записи — смените и имя: у модулей разные версии.
    */
   var __qolSharedSlots1: Record<string, SharedSlot | undefined> | undefined;
 }
@@ -73,7 +74,7 @@ const listParts = (parts: () => readonly SlotPart[]): Component =>
     inheritAttrs: false,
     setup() {
       onErrorCaptured((error) => {
-        console.error('[модуль VTTG] Ошибка в общем месте интерфейса', error);
+        console.error(`${LOG_TAG} Ошибка в общем месте интерфейса`, error);
         return false;
       });
       return () => parts().map(({ id, component }) => h(component, { key: id }));
@@ -81,7 +82,7 @@ const listParts = (parts: () => readonly SlotPart[]): Component =>
   });
 
 /**
- * Одно место в слоте на все модули репозитория. VTTG считает регистрации: две
+ * Одно место в слоте на все модули автора. VTTG считает регистрации: две
  * кнопки в левой панели от разных модулей он сворачивает в группу «Модули».
  * Поэтому слот занимает один модуль, а остальные отдают ему свои части. Когда он
  * уходит, слот подхватывает следующий, так что модули не зависят друг от друга.

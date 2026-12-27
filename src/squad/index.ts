@@ -1,13 +1,13 @@
 import { reactive, shallowRef, watch } from 'vue';
 
-import type { Box } from '../gather/places';
-import { addToOverlay } from '../overlay';
+import type { Box } from '../shared/places';
+import { addToOverlay } from '../shared/sceneOverlay';
 import type { Feature } from '../shared/featureRunner';
 import { reportFailure } from '../shared/report';
 import { withCleanups } from '../shared/scope';
-import type { CanvasGrid, PixiGraphics, Point, ToolContext } from '../shared/vttg';
-import { trackTokenSizes } from '../tokenSizes';
-import { type Creature, findCreature, listCreatureNames } from '../worldStore';
+import type { CanvasGrid, PixiGraphics, Point, SceneToken, ToolContext } from '../shared/vttg';
+import { trackTokenSizes } from '../shared/tokenSizes';
+import { type Creature, findCreature, listCreatureNames } from '../shared/worldStore';
 import { createScatter, movePoint, planSquad, toCenter } from './aim';
 import { createChoice, type SquadChoice } from './choice';
 import { joinCombat } from './combat';
@@ -187,6 +187,24 @@ export const squad: Feature = {
         /** Скольким нашлось место под мышью. `null` — мышь ещё не на карте. */
         const fitting = shallowRef<number | null>(null);
 
+        function listTaken(tokens: readonly SceneToken[], floorId: string): Box[] {
+          return [
+            ...tokens
+              .filter((it) => (it.floorId ?? 'base') === floorId)
+              .map(({ id, x, y }) => ({ x, y, size: sizes.getSize(id) })),
+            ...listRecent(sceneId).flatMap((it) => (it.floorId === floorId ? it.boxes : [])),
+          ];
+        }
+
+        /** Всё, от чего зависят места, кроме выбора на плашке: за ним следит `watch`. */
+        function describePlan({ point, grid, floorId }: Aim): string {
+          const current = api.scene.getCurrentScene();
+          if (current?.id !== sceneId) return '';
+          const cell = grid.cellCenter(grid.cellAtPoint(point.x, point.y));
+          const taken = listTaken(current.tokens, floorId).map(({ x, y, size }) => [x, y, size]);
+          return JSON.stringify([floorId, cell.x, cell.y, current.width, current.height, taken]);
+        }
+
         function plan({ point, grid, floorId }: Aim) {
           const current = api.scene.getCurrentScene();
           if (current?.id !== sceneId) return [];
@@ -196,17 +214,16 @@ export const squad: Feature = {
             count: choice.count,
             scale: creature.scale,
             scatter,
-            taken: [
-              ...current.tokens
-                .filter((it) => (it.floorId ?? 'base') === floorId)
-                .map(({ id, x, y }) => ({ x, y, size: sizes.getSize(id) })),
-              ...listRecent(sceneId).flatMap((it) => (it.floorId === floorId ? it.boxes : [])),
-            ],
+            taken: listTaken(current.tokens, floorId),
             bounds: { width: current.width ?? Infinity, height: current.height ?? Infinity },
           });
         }
 
+        /** Что и на каком слое нарисовано: слой VTTG может пересоздать. */
+        let drawn: { plan: string; ghosts: PixiGraphics | null } | null = null;
+
         function draw(): void {
+          drawn = aim && { plan: describePlan(aim), ghosts };
           const boxes = aim ? plan(aim) : [];
           fitting.value = aim && boxes.length;
           if (!ghosts || ghosts.destroyed) return;
@@ -287,7 +304,8 @@ export const squad: Feature = {
           cursor: 'crosshair',
           onPointerMove({ worldX, worldY }, context) {
             aim = aimAt({ x: worldX, y: worldY }, context);
-            draw();
+            // Подбор мест дорогой, а внутри клетки они обычно те же.
+            if (drawn?.ghosts !== ghosts || drawn.plan !== describePlan(aim)) draw();
           },
           onPointerDown({ worldX, worldY, button }, context) {
             if (button === 0) settle(aimAt({ x: worldX, y: worldY }, context));

@@ -7,6 +7,7 @@ import {
 } from 'vue';
 
 import './overlay.css';
+import { LOG_TAG } from './report';
 import type { ModuleApi } from './vttg';
 
 const SLOT = 'scene:overlay';
@@ -32,7 +33,7 @@ export function createOverlay() {
     inheritAttrs: false,
     setup() {
       onErrorCaptured((error) => {
-        console.error('[модуль VTTG] Ошибка в слое поверх сцены', error);
+        console.error(`${LOG_TAG} Ошибка в слое поверх сцены`, error);
         return false;
       });
 

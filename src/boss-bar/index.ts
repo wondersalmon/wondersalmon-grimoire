@@ -4,7 +4,7 @@ import { watchChoice } from '../shared/look';
 import { attempt } from '../shared/report';
 import { withCleanups } from '../shared/scope';
 import { openSettings } from '../settings/opener';
-import { addToOverlay } from '../overlay';
+import { addToOverlay } from '../shared/sceneOverlay';
 import BossBars from './BossBars.vue';
 import { BOSS_KEY, createBossTracker, readBossMark } from './bosses';
 import { bossLook } from './look';

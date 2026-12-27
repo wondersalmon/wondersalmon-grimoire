@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { attach } from '../src/attach';
 import { gather } from '../src/gather';
-import { findPlaces } from '../src/gather/places';
-import { createTokenMover, REDRAW_DELAY } from '../src/tokenMover';
+import { findPlaces } from '../src/shared/places';
+import { createTokenMover, REDRAW_DELAY } from '../src/shared/tokenMover';
 import type { Feature } from '../src/shared/featureRunner';
 import { createApi } from './fakeApi';
 

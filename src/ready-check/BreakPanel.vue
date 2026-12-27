@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 
 import AppIcon from '../shared/AppIcon.vue';
 import type { BreakRoom } from './breakRoom';
@@ -23,8 +23,6 @@ const MARKS = { waiting: 'dots', back: 'check', away: 'clock' } as const;
 const COUNTDOWNS = [5, 10, 15];
 
 const now = ref(Date.now());
-const timer = setInterval(() => (now.value = Date.now()), 1000);
-onUnmounted(() => clearInterval(timer));
 
 /** Картинки, которые не открылись: вместо них первая буква имени. */
 const broken = reactive(new Set<string>());
@@ -70,6 +68,21 @@ function startCountdown(minutes: number): void {
   const endsAt = state.value?.endsAt;
   started.value = typeof endsAt === 'number' ? { minutes, endsAt } : null;
 }
+
+// Часы идут, только пока есть что отсчитывать.
+watch(
+  () => state.value?.endsAt,
+  (endsAt, _, onCleanup) => {
+    now.value = Date.now();
+    if (typeof endsAt !== 'number') return;
+    const timer = setInterval(() => {
+      now.value = Date.now();
+      if (now.value >= endsAt) clearInterval(timer);
+    }, 1000);
+    onCleanup(() => clearInterval(timer));
+  },
+  { immediate: true },
+);
 
 const initialOf = (name: string): string => [...name.trim()][0]?.toUpperCase() ?? '?';
 

@@ -1,4 +1,4 @@
-import type { ModuleApi, Point, SceneToken } from './shared/vttg';
+import type { ModuleApi, Point, SceneToken } from './vttg';
 import { trackTokenSizes } from './tokenSizes';
 
 /** Запас, после которого VTTG точно закончил рисовать перенос. */

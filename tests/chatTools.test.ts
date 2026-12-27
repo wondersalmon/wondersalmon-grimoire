@@ -4,7 +4,7 @@ import { nextTick } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { chatToJournal } from '../src/chat-to-journal';
-import { toNoteLine, toPlainText } from '../src/chat-to-journal/noteText';
+import { hasText, toNoteLine, toPlainText } from '../src/chat-to-journal/noteText';
 import { title } from '../src/title';
 import { FADE } from '../src/title/caption';
 import type { ChatMessage } from '../src/shared/vttg';
@@ -556,5 +556,12 @@ describe('из чата в журнал', () => {
     expect(action.isShown!(message('Мельница'))).toBe(true);
     expect(action.isShown!(message('1к20', { type: 'roll' }))).toBe(false);
     expect(action.isShown!(message('<p></p>'))).toBe(false);
+  });
+
+  it.each([
+    'Да', '<p>Да</p>', '1 &lt; 2', '&lt;', '&nbsp;', '<p>&nbsp;&#8194;</p>', '&nbsp;а', '', ' \n ', '<br>',
+    '<img alt="a > b">', "<img alt='>'>", '<style>p { color: red }</style>', '<script>1</script>Да',
+  ])('быстрая проверка на пустоту согласна с разбором: %s', (html) => {
+    expect(hasText(html)).toBe(toPlainText(html) !== '');
   });
 });

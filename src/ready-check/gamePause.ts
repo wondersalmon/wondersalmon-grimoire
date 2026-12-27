@@ -1,6 +1,7 @@
 import { watch } from 'vue';
 
-import { getWorldStore } from '../worldStore';
+import { LOG_TAG } from '../shared/report';
+import { getWorldStore } from '../shared/worldStore';
 
 /**
  * Пауза игрока на время перерыва. Мир на паузу ставит мастер, см. `worldPause.ts`, а
@@ -19,7 +20,7 @@ export function createGamePause() {
       store.setGamePaused(isPaused);
       return true;
     } catch (error) {
-      console.error('[wondersalmon-grimoire] Не удалось переключить паузу', error);
+      console.error(`${LOG_TAG} Не удалось переключить паузу`, error);
       return false;
     }
   }

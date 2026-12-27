@@ -1,16 +1,7 @@
+import { findChatEditor } from '../shared/chatField';
+
 /** К этому времени VTTG уже очистил поле чата после отправки. */
 export const RESTORE_DELAY = 50;
-
-/** Поле чата, рядом с которым стоит список языков. */
-function findEditor(): HTMLElement | null {
-  let parent = document.querySelector('.qol-tongues__toggle')?.parentElement;
-  while (parent) {
-    const editor = parent.querySelector<HTMLElement>('[contenteditable="true"]');
-    if (editor) return editor;
-    parent = parent.parentElement;
-  }
-  return null;
-}
 
 /** Текст сообщения таким, каким его набирали: модулю VTTG отдаёт его разметкой. */
 export function toPlainText(content: string): string {
@@ -24,7 +15,7 @@ export function toPlainText(content: string): string {
  * отправку отменил модуль. `false` — вернуть не вышло.
  */
 export function restoreDraft(text: string): boolean {
-  const editor = findEditor();
+  const editor = findChatEditor(document.querySelector('.qol-tongues__toggle'));
   // Человек уже набирает другое: своё не навязываем.
   if (!editor || editor.innerText.trim()) return editor?.innerText.trim() === text.trim();
   editor.focus();

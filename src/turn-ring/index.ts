@@ -5,8 +5,8 @@ import { watchChoice } from '../shared/look';
 import { prefersReducedMotion } from '../shared/motion';
 import { listen, withCleanups } from '../shared/scope';
 import type { CombatTurn, PixiGraphics, TokenDecorationContext } from '../shared/vttg';
-import { createDefeatedTracker } from '../defeated';
-import { findNextEntry } from '../turnOrder';
+import { createDefeatedTracker } from '../shared/defeated';
+import { findNextEntry } from '../shared/turnOrder';
 import { ringLook, SPIN_TIME } from './look';
 
 const DECORATION = 'turn-ring';
@@ -23,6 +23,8 @@ export const turnRing: Feature = {
   start: (api) =>
     withCleanups((onStop) => {
       const rings = new Map<TokenDecorationContext, PixiGraphics>();
+      /** Нарисованные кольца. Украшение есть у каждого токена, а кольцо — у одного или двух. */
+      const visible = new Set<PixiGraphics>();
       const defeated = createDefeatedTracker(api, 'turn-health');
       onStop(defeated.stop);
       const shape = watchChoice(api, onStop, 'turn-ring-shape', ringLook['turn-ring-shape']);
@@ -49,11 +51,13 @@ export const turnRing: Feature = {
 
       function draw({ getToken, getSize }: TokenDecorationContext, ring: PixiGraphics): void {
         ring.clear();
+        visible.delete(ring);
         const actorId = getToken()?.actorId;
         if (!actorId) return;
         const isCurrent = api.combat.getCurrentTurn()?.actorId === actorId;
         if (!isCurrent && nextActorId.value !== actorId) return;
 
+        visible.add(ring);
         const half = getSize() / 2;
         ring.pivot.set(half, half);
         ring.position.set(half, half);
@@ -90,8 +94,10 @@ export const turnRing: Feature = {
       const drawAll = () =>
         rings.forEach((ring, context) => {
           // Со сменой сцены VTTG уничтожает рисунки, но уборку украшения не вызывает.
-          if (ring.destroyed) rings.delete(context);
-          else draw(context, ring);
+          if (ring.destroyed) {
+            rings.delete(context);
+            visible.delete(ring);
+          } else draw(context, ring);
         });
 
       function refresh(): void {
@@ -109,10 +115,14 @@ export const turnRing: Feature = {
           rings.set(context, ring);
           draw(context, ring);
           context.onTick((deltaMs) => {
-            if (ring.destroyed || !shape.value.isSpinning || prefersReducedMotion()) return;
+            if (!visible.has(ring) || !shape.value.isSpinning) return;
+            if (ring.destroyed || prefersReducedMotion()) return;
             ring.rotation += (deltaMs / SPIN_TIME) * Math.PI * 2;
           });
-          return () => rings.delete(context);
+          return () => {
+            rings.delete(context);
+            visible.delete(ring);
+          };
         },
         update(context) {
           const ring = rings.get(context);

@@ -584,7 +584,9 @@ describe('панель перерыва', () => {
     const [gm] = [join('gm', true), join('bard')];
     gm.room.open();
     const panel = mountPanel(gm.room);
+    const idle = vi.getTimerCount();
     await panel.findAll('footer button')[0]!.trigger('click');
+    expect(vi.getTimerCount()).toBe(idle + 1);
     vi.advanceTimersByTime(1000);
     await nextTick();
     expect(panel.get('[role="timer"]').text()).toBe('4:59');
@@ -593,6 +595,10 @@ describe('панель перерыва', () => {
     gm.room.setCountdown(10);
     await nextTick();
     expect(pressed()).toEqual([]);
+    vi.advanceTimersByTime(10 * 60_000);
+    await nextTick();
+    expect(panel.get('[role="timer"]').text()).toBe('время вышло');
+    expect(vi.getTimerCount()).toBe(0);
 
     await panel.get('.qol-break__person').trigger('click');
     expect(statuses(gm)).toEqual({ bard: 'back' });

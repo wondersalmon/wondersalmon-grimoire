@@ -10,7 +10,7 @@ import type {
   TokenDecorationContext,
   WorldEntity,
 } from '../shared/vttg';
-import { hasOwner } from '../turnOrder';
+import { hasOwner } from '../shared/turnOrder';
 import { drawGhost } from './drawing';
 import { type Clock, createGhostMemory, type Place } from './memory';
 import { findExit, findObstacles } from './sight';

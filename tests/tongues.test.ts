@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PUBLISH_DELAY } from '../src/tongues/listeners';
 import LanguagePicker from '../src/tongues/LanguagePicker.vue';
 import { RESTORE_DELAY } from '../src/tongues/draft';
 import { garble } from '../src/tongues/garble';
@@ -361,6 +362,30 @@ describe('языки', () => {
     languages.known.ranger = [];
     receive('listeners:ask', null);
     expect(calls).toHaveLength(2);
+  });
+
+  it('первую перемену у персонажей мастер сохраняет сразу, остальные одним разом', () => {
+    vi.useFakeTimers();
+    const { emit, calls, languages } = setup({ isGM: true });
+    const count = calls.length;
+    const change = (known: typeof languages.all) => {
+      languages.known.ranger = known;
+      emit('actor:updated', {} as never);
+    };
+    // Первая перемена уходит сразу: забывший язык не должен читать чужую речь.
+    change([]);
+    expect(calls).toHaveLength(count + 1);
+    change(languages.all);
+    change([]);
+    change(languages.all);
+    expect(calls).toHaveLength(count + 1);
+    vi.advanceTimersByTime(PUBLISH_DELAY);
+    expect(calls).toHaveLength(count + 2);
+    change([]);
+    stop();
+    vi.advanceTimersByTime(PUBLISH_DELAY);
+    expect(calls).toHaveLength(count + 2);
+    vi.useRealTimers();
   });
 
   it.each([

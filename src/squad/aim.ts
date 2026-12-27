@@ -1,4 +1,4 @@
-import { type Box, findPlaces } from '../gather/places';
+import { type Box, findPlaces } from '../shared/places';
 import type { CanvasGrid, Point } from '../shared/vttg';
 
 /** Ширина клетки. В `gridSettings` сцены, созданной модулем, она не совпадает с настоящей. */
@@ -65,18 +65,25 @@ export function movePoint(
   grid: CanvasGrid,
   bounds: { width: number; height: number },
 ): Point {
+  // Центр обрезанной краем клетки лежит за картой: оттуда стрелки прицел уже не вернули бы.
+  const clamp = (value: number, limit: number) =>
+    limit > 0 ? Math.min(Math.max(value, 0), limit - 1) : value;
+  const from = { x: clamp(point.x, bounds.width), y: clamp(point.y, bounds.height) };
   const centerAt = ({ x, y }: Point) => grid.cellCenter(grid.cellAtPoint(x, y));
-  const start = centerAt(point);
-  const stride = getCellSize(grid, point) / 10;
+  const start = centerAt(from);
+  const stride = getCellSize(grid, from) / 10;
   const isInside = (value: number, limit: number) => limit <= 0 || (value >= 0 && value < limit);
   for (let count = 1; count <= 20; count += 1) {
-    const next = { x: point.x + step.x * stride * count, y: point.y + step.y * stride * count };
+    const next = { x: from.x + step.x * stride * count, y: from.y + step.y * stride * count };
     if (!isInside(next.x, bounds.width) || !isInside(next.y, bounds.height)) break;
     const center = centerAt(next);
     // Соседа сбоку не считаем: на границе двух гексов клетка меняется и без движения вперёд.
     const progress = step.x ? center.x - start.x : center.y - start.y;
     if (Math.abs(progress) < stride) continue;
-    return { x: step.x ? center.x : point.x, y: step.y ? center.y : point.y };
+    return {
+      x: step.x ? clamp(center.x, bounds.width) : from.x,
+      y: step.y ? clamp(center.y, bounds.height) : from.y,
+    };
   }
-  return point;
+  return from;
 }

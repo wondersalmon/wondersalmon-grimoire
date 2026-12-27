@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import AppIcon from '../shared/AppIcon.vue';
+import { findChatEditor, findChatField } from '../shared/chatField';
 import type { SystemLanguage } from '../shared/vttg';
 
 const props = defineProps<{
@@ -56,8 +57,8 @@ const groups = computed(() => {
 const isNothingFound = computed(() => needle.value !== '' && groups.value[0]!.languages.length === 0);
 
 /** Разметку приложения модулям не обещают: без поля всё остаётся рядом с кнопкой. */
-const findField = () => root.value?.closest<HTMLElement>('.chat-input-root') ?? null;
-const findEditor = () => findField()?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null;
+const findField = () => findChatField(root.value);
+const findEditor = () => findChatEditor(root.value);
 
 const badge = ref<HTMLElement | null>(null);
 

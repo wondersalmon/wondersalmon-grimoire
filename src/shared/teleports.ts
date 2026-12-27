@@ -1,4 +1,4 @@
-import type { Point } from './shared/vttg';
+import type { Point } from './vttg';
 
 /** За это время VTTG успевает сообщить о переносе. */
 const LIFETIME = 3000;

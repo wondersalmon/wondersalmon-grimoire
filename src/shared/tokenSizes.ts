@@ -1,4 +1,4 @@
-import type { ModuleApi, Point, SceneToken, TokenDecorationContext } from './shared/vttg';
+import type { ModuleApi, Point, SceneToken, TokenDecorationContext } from './vttg';
 
 /** Узнаёт размер токенов: VTTG отдаёт его только украшению токена. */
 export function trackTokenSizes(api: ModuleApi, decorationId: string) {

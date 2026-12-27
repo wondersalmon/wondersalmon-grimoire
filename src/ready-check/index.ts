@@ -4,13 +4,13 @@ import type { Feature } from '../shared/featureRunner';
 import { withCleanups } from '../shared/scope';
 import { addToToolbar } from '../shared/toolbar';
 import ToolbarButton from '../shared/ToolbarButton.vue';
-import { addToOverlay } from '../overlay';
+import { addToOverlay } from '../shared/sceneOverlay';
 import { createCaption } from '../title/caption';
 import BreakPanel from './BreakPanel.vue';
 import { createBreakRoom } from './breakRoom';
 import { playChime } from './chime';
 import { findPortrait } from './portrait';
-import { readUserName } from './userName';
+import { readUserName } from '../shared/userName';
 
 const COFFEE = ['M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V9Z', 'M16 10h2a2.5 2.5 0 0 1 0 5h-2', 'M8 3v2M12 3v2'];
 const CAPTION_DURATION = 4000;

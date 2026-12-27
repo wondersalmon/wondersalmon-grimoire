@@ -1,6 +1,6 @@
 /**
- * Типы той части API модулей VTTG (версия 2), которой пользуются модули
- * репозитория. Официального пакета типов нет, поэтому дополняйте по
+ * Типы той части API модулей VTTG (версия 2), которой пользуется
+ * модуль. Официального пакета типов нет, поэтому дополняйте по
  * документации: https://new.ttg.club/vttg/docs/modules/module-api
  */
 import type { Component } from 'vue';
@@ -190,7 +190,7 @@ export interface SystemLanguage {
   label: string;
 }
 
-/** События, на которые подписываются модули репозитория. */
+/** События, на которые подписывается модуль. */
 export interface HookEvents {
   'floors:changed': (sceneId: string) => void;
   'token:selected': (sceneId: string, tokenIds: readonly string[]) => void;

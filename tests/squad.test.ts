@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { squad } from '../src/squad';
 import { createScatter, movePoint, planSquad } from '../src/squad/aim';
@@ -335,7 +335,29 @@ describe('отряд монстров', () => {
     expect(copies()).toEqual([]);
   });
 
+  it('внутри клетки места не пересчитывает', async () => {
+    const { api, open, move, openFloor } = setup();
+    const floor = openFloor('squad-ghosts');
+    await open();
+    move(510, 510);
+    const ghosts = floor.visible()[0]!;
+    const clear = vi.spyOn(ghosts, 'clear');
+    move(540, 540);
+    expect(clear).not.toHaveBeenCalled();
+    move(560, 540);
+    expect(clear).toHaveBeenCalledOnce();
+    // На клетку под прицелом встал чужой токен: мыши достаточно шевельнуться.
+    const scene = api.scene.getCurrentScene()!;
+    const guest = { id: 'guest', x: 550, y: 500, floorId: 'base' } as SceneToken;
+    api.scene.getCurrentScene = () => ({ ...scene, tokens: [...scene.tokens, guest] });
+    move(565, 540);
+    expect(clear).toHaveBeenCalledTimes(2);
+  });
+
   it('с клавиатуры: стрелки двигают прицел на клетку, Enter ставит', async () => {
+    // Без разброса копия встаёт ровно в клетку прицела.
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    onTestFinished(() => random.mockRestore());
     const { open, press, move, key, copies, tools } = setup();
     await open();
     for (let left = 5; left > 1; left -= 1) await press('Меньше');
@@ -358,6 +380,20 @@ describe('отряд монстров', () => {
     key('Enter');
     await flushPromises();
     expect(copies()).toHaveLength(5);
+  });
+
+  it('от обрезанной краем клетки стрелки возвращают прицел', () => {
+    const bounds = { width: 1020, height: 1020 };
+    const grid = createGrid();
+    for (const [there, back] of [[1, -1], [-1, 1]] as const) {
+      let point = { x: 510, y: 510 };
+      for (let left = 30; left > 0; left -= 1) point = movePoint(point, { x: there, y: 0 }, grid, bounds);
+      expect(point.x).toBeGreaterThanOrEqual(0);
+      expect(point.x).toBeLessThan(1020);
+      const returned = movePoint(point, { x: back, y: 0 }, grid, bounds);
+      expect((returned.x - point.x) * back).toBeGreaterThan(0);
+      expect(movePoint(point, { x: 0, y: 1 }, grid, bounds).y).toBeGreaterThan(point.y);
+    }
   });
 
   it('прицел не уходит за край карты', () => {

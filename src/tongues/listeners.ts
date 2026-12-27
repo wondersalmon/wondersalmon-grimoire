@@ -5,6 +5,7 @@ import type { Knowledge } from './knowledge';
 const SETTING = 'listeners';
 /** Строку длиннее примерно 500 символов VTTG в настройку не записывает. */
 const MAX_LENGTH = 490;
+export const PUBLISH_DELAY = 250;
 
 type Listeners = Record<string, string[]>;
 
@@ -95,6 +96,27 @@ export function createListeners(
     else api.socket.emit('listeners:ask', null, { to: 'gm' });
   };
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onStop(() => clearTimeout(timer));
+  let hasMore = false;
+  /**
+   * Персонаж меняется пачками, а сбор списка обходит всех. Первую перемену сохраняем сразу:
+   * забывший язык не должен читать чужую речь. Остальные — одним разом в конце пачки.
+   */
+  function publishSoon(): void {
+    if (timer !== undefined) {
+      hasMore = true;
+      return;
+    }
+    void publish();
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!hasMore) return;
+      hasMore = false;
+      publishSoon();
+    }, PUBLISH_DELAY);
+  }
+
   onStop(
     api.socket.on('listeners:ask', () => {
       if (isGM) void publish();
@@ -105,6 +127,7 @@ export function createListeners(
   return {
     isGM,
     refresh,
+    publishSoon,
     whoKnows(languageId: string): string[] {
       // Мастер ещё не собрал список: судим по тем, кого видно отсюда.
       const saved = isGM ? null : readListeners(api.settings.get(SETTING));

@@ -156,8 +156,8 @@ export const startTongues = (api: ModuleApi): (() => void) =>
     });
     // Список слушателей по этому же событию обновит мастер, просить его не нужно.
     listen(api, onStop, 'actor:updated', () => {
-      if (listeners.isGM) refresh();
-      else update();
+      update();
+      if (listeners.isGM) listeners.publishSoon();
     });
     onStop(api.settings.onChange('languages', refresh));
 

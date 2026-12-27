@@ -1,3 +1,4 @@
+import { CHAT_EDITOR } from '../shared/chatField';
 import './hint.css';
 
 /** Подсказка к команде чата, пока её набирают. */
@@ -9,7 +10,6 @@ export interface Syntax {
 
 /** Уже этого места бледный текст не прочитать. */
 const MIN_WIDTH = 40;
-const EDITOR = '.chat-input-root [contenteditable="true"]';
 
 const commands = new Map<string, Syntax>();
 let stopWatching: (() => void) | null = null;
@@ -103,7 +103,7 @@ function watchEditors(): () => void {
   }
 
   const findEditor = (target: EventTarget | null): HTMLElement | null =>
-    target instanceof Element ? target.closest<HTMLElement>(EDITOR) : null;
+    target instanceof Element ? target.closest<HTMLElement>(CHAT_EDITOR) : null;
   const onFocus = ({ target }: Event) => follow(findEditor(target));
   const onBlur = () => follow(null);
 

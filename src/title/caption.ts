@@ -3,7 +3,7 @@ import { shallowRef } from 'vue';
 import { watchChoice } from '../shared/look';
 import { withCleanups } from '../shared/scope';
 import type { ModuleApi } from '../shared/vttg';
-import { addToOverlay } from '../overlay';
+import { addToOverlay } from '../shared/sceneOverlay';
 import { titleLook } from './look';
 import TitleCard from './TitleCard.vue';
 

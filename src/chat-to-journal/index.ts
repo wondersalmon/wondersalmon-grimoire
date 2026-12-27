@@ -3,7 +3,7 @@ import { reportFailure } from '../shared/report';
 import { withCleanups } from '../shared/scope';
 import type { ChatMessage, JournalOutcome, Note } from '../shared/vttg';
 import './journalButton.css';
-import { toNoteLine, toPageTitle, toPlainText } from './noteText';
+import { hasText, toNoteLine, toPageTitle } from './noteText';
 import { reloadNotes } from './reloadNotes';
 import { createSavedIds } from './savedIds';
 
@@ -217,7 +217,7 @@ export const chatToJournal: Feature = {
         label: 'В журнал',
         // По этому значку кнопку узнаёт journalButton.css.
         icon: 'tabler:book-download',
-        isShown: ({ type, content }) => type === 'text' && toPlainText(content) !== '',
+        isShown: ({ type, content }) => type === 'text' && hasText(content),
         run({ message }) {
           queue = queue
             .then(() => save(message))

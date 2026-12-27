@@ -3,8 +3,8 @@ import { attempt, reportFailure } from '../shared/report';
 import { listen, withCleanups } from '../shared/scope';
 import type { Point, SceneToken, TokenMenuContext, TokenTarget } from '../shared/vttg';
 import { trackSelection } from '../shared/selection';
-import { forgetLanding, getLanding, isTeleported, markTeleport } from '../teleports';
-import { createTokenMover } from '../tokenMover';
+import { forgetLanding, getLanding, isTeleported, markTeleport } from '../shared/teleports';
+import { createTokenMover } from '../shared/tokenMover';
 
 const DATA_KEY = 'attached';
 

@@ -17,6 +17,20 @@ export function toPlainText(html: string): string {
     .trim();
 }
 
+/**
+ * Есть ли в сообщении текст. VTTG спрашивает это у каждой строки чата при каждой отрисовке,
+ * поэтому полный разбор — только там, где без него не понять.
+ */
+export function hasText(html: string): boolean {
+  const text = html
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(?:"[^"]*"|'[^']*'|[^'"<>])*>/g, '')
+    .trim();
+  // Остались одни сущности: среди них бывают и пробелы.
+  if (/^(?:&[^;\s]+;\s*)+$/.test(text)) return toPlainText(html) !== '';
+  return text !== '';
+}
+
 /** Чужой текст в Markdown остаётся текстом: ни заголовков, ни вставок, ни HTML. */
 const escapeMarkdown = (text: string): string =>
   text
