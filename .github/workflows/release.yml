@@ -35,24 +35,49 @@ jobs:
           path: dist
       - name: Сверить версию и взять описание из списка изменений
         run: node scripts/release.mjs check "$GITHUB_REF_NAME"
-      - name: Опубликовать релиз
+      - name: Проверить файлы и опубликовать релиз
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft || echo none)
-          # Черновик остаётся, если прошлый запуск оборвался посередине.
-          if [ "$state" = true ]; then gh release delete "$GITHUB_REF_NAME" --yes; fi
-          if [ "$state" != false ]; then
-            gh release create "$GITHUB_REF_NAME" dist/wondersalmon-grimoire.zip module.json \
-              --verify-tag --title "$GITHUB_REF_NAME" --notes-file dist/notes.md
+          # Список включает черновики и отличает отсутствие релиза от ошибки GitHub.
+          tag="$GITHUB_REF_NAME"
+          state=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$tag\") | .draft")
+          case "$state" in
+            '')
+              gh release create "$tag" --draft --verify-tag --title "$tag" --notes-file dist/notes.md
+              state=true
+              ;;
+            true|false) ;;
+            *)
+              echo "Найдено несколько релизов для $tag" >&2
+              exit 1
+              ;;
+          esac
+
+          assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          downloaded=$(mktemp -d)
+          verify_asset() {
+            local file="$1" name="${1##*/}"
+            gh release download "$tag" --pattern "$name" --output "$downloaded/$name"
+            cmp -- "$file" "$downloaded/$name"
+          }
+
+          # Сначала сверяем все имеющиеся файлы, затем загружаем недостающие.
+          missing=()
+          for file in dist/wondersalmon-grimoire.zip module.json; do
+            if grep -Fxq -- "${file##*/}" <<< "$assets"; then
+              verify_asset "$file"
+            else
+              missing+=("$file")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            gh release upload "$tag" "${missing[@]}"
+            for file in "${missing[@]}"; do verify_asset "$file"; done
           fi
-      - name: Архив и манифест в релизе те же, что собраны
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "$GITHUB_REF_NAME" --pattern wondersalmon-grimoire.zip --pattern module.json --dir "$RUNNER_TEMP/released"
-          cmp dist/wondersalmon-grimoire.zip "$RUNNER_TEMP/released/wondersalmon-grimoire.zip"
-          cmp module.json "$RUNNER_TEMP/released/module.json"
+          if [ "$state" = true ]; then gh release edit "$tag" --draft=false; fi
       # На main ведёт ссылка на манифест: раньше релиза его обновлять нельзя.
       - name: Обновить main
         run: git push origin "$GITHUB_SHA:refs/heads/main"
