@@ -221,6 +221,69 @@ describe('путь за ход', () => {
     expect(isShown()).toBe(false);
   });
 
+  it.each([50, 100])('не стирает путь из-за соседей на сцене с %i токенами', (size) => {
+    const fake = createApi();
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    for (let i = 1; i < size; i++) fake.addToken(...place(`other-${i}`));
+    const { visible } = fake.openFloor('turn-origin');
+    fake.setEncounter(encounter(0));
+    fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
+    const outline = visible()[0]!;
+    const clear = vi.spyOn(outline, 'clear');
+    for (let i = 1; i < size; i++) {
+      const id = `token-other-${i}`;
+      fake.api.tokens.move('scene', id, { x: 125, y: 25 });
+      fake.emit('token:floor-changed', 'scene', id, 'attic');
+      fake.removeToken(id);
+      fake.emit('token:deleted', 'scene', id);
+    }
+    expect(outline.strokes).toBeGreaterThan(0);
+    expect(clear).toHaveBeenCalledTimes(0);
+
+    fake.removeToken('token-ogre');
+    fake.emit('token:deleted', 'scene', 'token-ogre');
+    expect(outline.strokes).toBe(0);
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('убирает контур при возврате, даже если сцена ещё хранит старые координаты', () => {
+    vi.useFakeTimers();
+    try {
+      const fake = createApi({}, { hasLag: true });
+      stop = turnOrigin.start(fake.api);
+      fake.addToken(...place('ogre'));
+      const { visible } = fake.openFloor('turn-origin');
+      fake.setEncounter(encounter(0));
+      fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
+      vi.runOnlyPendingTimers();
+      expect(visible()[0]!.strokes).toBeGreaterThan(0);
+      fake.api.tokens.move('scene', 'token-ogre', { x: 25, y: 25 });
+      vi.runOnlyPendingTimers();
+      expect(visible()[0]!.strokes).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('возвращает путь, когда ходящий токен снова появляется на сцене', () => {
+    const fake = createApi();
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    const { visible } = fake.openFloor('turn-origin');
+    fake.setEncounter(encounter(0));
+    fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
+    const outline = visible()[0]!;
+    expect(outline.polygons).toHaveLength(1);
+
+    fake.removeToken('token-ogre');
+    fake.emit('token:deleted', 'scene', 'token-ogre');
+    expect(outline.polygons).toHaveLength(0);
+
+    fake.addToken(...place('ogre', 100));
+    expect(outline.polygons).toHaveLength(1);
+  });
+
   it('пропадает с концом боя', () => {
     const { setEncounter, emit, walk, isShown } = setup();
     setEncounter(encounter(0));
