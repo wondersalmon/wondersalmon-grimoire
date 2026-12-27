@@ -14,7 +14,7 @@ const props = defineProps<{
   featureKey?: string;
 }>();
 
-const { values, save } = useSettingValues(props.api);
+const { values, save } = useSettingValues(props.api, props.sections);
 const definitions = new Map(props.api.settings.list().map((it) => [it.key, it]));
 
 const hasFeature = (it: Section) =>

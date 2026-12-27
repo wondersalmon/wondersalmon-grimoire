@@ -3,12 +3,23 @@ import { onUnmounted, reactive } from 'vue';
 import { runCleanups } from '../shared/cleanup';
 import { reportFailure } from '../shared/report';
 import type { ModuleApi, SettingValue } from '../shared/vttg';
-import type { SettingValues } from '../sections';
+import type { Section, SettingValues } from '../sections';
 
 /** Значения настроек модуля для окна: следуют за сменой в мире, в том числе чужой. */
-export function useSettingValues(api: ModuleApi) {
+export function useSettingValues(api: ModuleApi, sections: readonly Section[]) {
   const { settings } = api;
-  const keys = settings.list().map(({ key }) => key);
+  const shown = new Set(
+    sections.flatMap(({ groups }) =>
+      groups.flatMap(({ key, entries }) => [
+        key,
+        ...entries.flatMap(({ feature, fields = [] }) => [feature.key, ...fields]),
+      ]),
+    ),
+  );
+  const keys = settings
+    .list()
+    .filter(({ key }) => shown.has(key))
+    .map(({ key }) => key);
   const values = reactive(
     Object.fromEntries(keys.map((key) => [key, settings.get(key)])),
   ) as Record<string, SettingValue | undefined>;
