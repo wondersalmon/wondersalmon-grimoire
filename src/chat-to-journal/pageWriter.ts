@@ -136,7 +136,9 @@ export function createPageWriter(
       };
       settled.delete(title);
       unseen.set(title, page);
-      shared.set(title, page);
+      // Соседняя вкладка могла отстать и на несколько строк.
+      const older = shared.get(title)?.stale ?? [];
+      shared.set(title, { ...page, stale: new Set([...older, ...page.stale]) });
     } else if (outcome.reason === 'notFound') {
       // Запись удалили: помнить о ней больше нечего.
       for (const [key, it] of unseen) if (it.noteId === noteId) unseen.delete(key);

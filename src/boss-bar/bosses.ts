@@ -27,7 +27,7 @@ type Reading = Pick<TokenDisplayProps, 'mode' | 'stateLabel'> & {
 };
 
 /** Отметка на токене. Её видят все участники. */
-export interface BossMark {
+interface BossMark {
   /** Имя, которое мастер открыл игрокам. Пустое — не открывал. */
   name: string;
   /** Когда отметили, мс. По нему боссы стоят в одном порядке у всех. */

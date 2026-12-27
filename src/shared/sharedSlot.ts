@@ -11,7 +11,7 @@ import { LOG_TAG } from './report';
 import type { ModuleApi } from './vttg';
 
 /** Вклад одного модуля в общее место интерфейса. */
-export interface SlotPart {
+interface SlotPart {
   id: string;
   /** Меньше — раньше. */
   order: number;

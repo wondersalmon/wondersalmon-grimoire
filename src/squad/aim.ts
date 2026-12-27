@@ -2,7 +2,7 @@ import { type Box, findPlaces } from '../shared/places';
 import type { CanvasGrid, Point } from '../shared/vttg';
 
 /** Ширина клетки. В `gridSettings` сцены, созданной модулем, она не совпадает с настоящей. */
-export function getCellSize(grid: CanvasGrid, { x, y }: Point): number {
+function getCellSize(grid: CanvasGrid, { x, y }: Point): number {
   const xs = grid.cellPolygon(grid.cellAtPoint(x, y)).map((corner) => corner.x);
   return Math.max(...xs) - Math.min(...xs);
 }

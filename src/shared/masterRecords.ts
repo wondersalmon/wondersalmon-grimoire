@@ -75,5 +75,3 @@ export function createMasterRecords(
     },
   };
 }
-
-export type MasterRecords = ReturnType<typeof createMasterRecords>;

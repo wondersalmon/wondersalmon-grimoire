@@ -1,6 +1,6 @@
 import { isRecord } from '../shared/guards';
 
-export const DEFAULT_KIND = 'humanoid';
+const DEFAULT_KIND = 'humanoid';
 
 interface Kind {
   color: number;

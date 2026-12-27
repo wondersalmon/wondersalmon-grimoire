@@ -1,4 +1,4 @@
-export interface Splat {
+interface Splat {
   /** Контур лужи: x1, y1, x2, y2… относительно центра. */
   pool: number[];
   drops: Array<{ x: number; y: number; radius: number }>;

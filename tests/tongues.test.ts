@@ -637,6 +637,64 @@ describe('языки', () => {
       vi.restoreAllMocks();
     });
 
+    describe('отметки ещё не прочитаны', () => {
+      function prepare(getAll: (read: () => Promise<Record<string, unknown>>) => Promise<unknown>) {
+        const world: Record<string, SettingValue> = { languages: 'Эльфийский, Гномий' };
+        const fake = createApi(world, { isGM: true });
+        fake.entities.push({ id: 'ranger', name: 'Следопыт', ownerIds: ['friend'] });
+        fake.stored.set('languages:#moved', true);
+        fake.stored.set('languages:ranger', ['эльфийский']);
+        const read = fake.api.storage.getAll;
+        fake.api.storage.getAll = () => getAll(read) as ReturnType<typeof read>;
+        stop = startTongues(fake.api);
+        const open = () => fake.menu.get('languages')!.onSelect({ entityId: 'ranger' });
+        const knownIds = () => fake.modals.get('modal')?.props?.knownIds;
+        return { fake, world, open, knownIds };
+      }
+
+      it('окно ждёт их и показывает прежние языки', async () => {
+        let answer = () => {};
+        const delayed = new Promise<void>((resolve) => (answer = resolve));
+        const { fake, open, knownIds } = prepare((read) => delayed.then(read));
+        const opened = open();
+        await flushPromises();
+        expect(fake.modals.size).toBe(0);
+        answer();
+        await opened;
+        expect(knownIds()).toEqual(['эльфийский']);
+      });
+
+      it('после сбоя окно не открывается пустым, а следующая попытка читает снова', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        let isDown = true;
+        const { fake, world, open, knownIds } = prepare((read) =>
+          isDown ? Promise.reject(new Error('Нет связи')) : read(),
+        );
+        await flushPromises();
+        await open();
+        expect(fake.modals.size).toBe(0);
+        expect(fake.notices.at(-1)).toContain('Не удалось прочитать языки');
+        isDown = false;
+        await open();
+        expect(knownIds()).toEqual(['эльфийский']);
+        await flushPromises();
+        expect(readSaved(world)).toEqual(['friend']);
+      });
+    });
+
+    it('языки прежней версии переносит и персонажам, которые появились позже', async () => {
+      const world: Record<string, SettingValue> = { ...settings };
+      const fake = createApi(world);
+      stop = startTongues(fake.api);
+      await flushPromises();
+      fake.entities.push({ id: 'ranger', name: 'Следопыт', ownerIds: ['friend'] });
+      await fake.api.moduleData.set(ranger, 'languages', ['эльфийский']);
+      fake.emit('actor:updated', fake.entities[0]!);
+      await flushPromises();
+      expect(fake.stored.get('languages:ranger')).toEqual(['эльфийский']);
+      expect(readSaved(world)).toEqual(['friend']);
+    });
+
     it('правку другого мастера подхватывает', async () => {
       const world: Record<string, SettingValue> = { ...settings };
       const fake = setup({ isGM: true, own: true, settings: world });

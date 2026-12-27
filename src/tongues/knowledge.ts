@@ -31,11 +31,15 @@ export function createKnowledge(
   onChange: () => void,
 ) {
   let isLoaded = false;
+  let loading: Promise<boolean> | null = null;
+  /** Персонажей при переносе ещё не было. */
+  let isMoveDelayed = false;
   const records = api.scene.isGM()
     ? createMasterRecords(api, onStop, {
         prefix: 'languages:',
         title: 'Не удалось прочитать языки персонажей',
-        onChange: () => isLoaded && onChange(),
+        // Первое чтение могло не выйти: удачное повторяет и перенос, и всё остальное.
+        onChange: () => (isLoaded ? onChange() : void load()),
       })
     : null;
 
@@ -96,7 +100,9 @@ export function createKnowledge(
   /** До 0.2.0 языки лежали только в данных персонажа: один раз переносим их к мастеру. */
   async function adopt(): Promise<void> {
     const actors = api.scene.getAllActors();
-    if (!records || !isOwnList() || actors.length === 0 || records.get(MOVED)) return;
+    if (!records || !isOwnList() || records.get(MOVED)) return;
+    isMoveDelayed = actors.length === 0;
+    if (isMoveDelayed) return;
     const adopted: string[] = [];
     for (const { id, name = 'без имени' } of actors) {
       const marked = api.moduleData.get(toTarget(id), DATA_KEY);
@@ -113,8 +119,8 @@ export function createKnowledge(
     }
   }
 
-  async function load(): Promise<void> {
-    if (!records || !(await records.load())) return;
+  async function readRecords(): Promise<boolean> {
+    if (!records || !(await records.load())) return false;
     try {
       await adopt();
     } catch (error) {
@@ -122,10 +128,21 @@ export function createKnowledge(
     }
     isLoaded = true;
     onChange();
+    return true;
+  }
+
+  /** Читает отметки. `false` — не вышло, и об этом уже сказано. Одновременные вызовы — одно чтение. */
+  function load(): Promise<boolean> {
+    loading ??= readRecords().finally(() => (loading = null));
+    return loading;
   }
 
   return {
     load,
+    /** Персонажи появились позже модуля: переносим их языки теперь. */
+    adoptLate(): void {
+      if (isMoveDelayed && api.scene.getAllActors().length > 0) void load();
+    },
     /** Можно ли уже решать, кто поймёт речь. */
     isReady: () => !isOwnList() || isLoaded,
     isOwnList,

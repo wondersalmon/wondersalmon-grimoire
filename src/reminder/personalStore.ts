@@ -5,7 +5,7 @@ import { parseReminder, type Reminder } from './schedule';
 import type { ReminderStore } from './store';
 
 /** Личная настройка: у каждого участника своя, хранится в мире. */
-export const PERSONAL_KEY = 'my-reminders';
+const PERSONAL_KEY = 'my-reminders';
 /** Строковую настройку длиннее 500 знаков VTTG не принимает. */
 const MAX_LENGTH = 500;
 

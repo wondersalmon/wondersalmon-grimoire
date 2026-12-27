@@ -1,7 +1,7 @@
 import type { HookEvents, ModuleApi } from './vttg';
 
 /** Сколько ждать ответа сервера. */
-export const COMBAT_TIMEOUT = 5000;
+const COMBAT_TIMEOUT = 5000;
 
 /** Делает `act` и ждёт, пока после события условие не станет верным. `false` — не дождались. */
 function actAndWait(

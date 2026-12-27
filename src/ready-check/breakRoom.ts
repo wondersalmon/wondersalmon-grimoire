@@ -20,7 +20,7 @@ import {
 import { createWorldPause } from './worldPause';
 
 /** Перерыв на этом клиенте: время пересчитано на свои часы. */
-export interface Break {
+interface Break {
   id: string;
   revision: number;
   startedAt: number;

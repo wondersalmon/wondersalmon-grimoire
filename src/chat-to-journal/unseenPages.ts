@@ -2,7 +2,7 @@ import { isRecord, isText, parseJson } from '../shared/guards';
 import type { ModuleApi } from '../shared/vttg';
 
 /** Столько миллисекунд соседняя вкладка учитывает чужую запись: потом журнал догонит и её. */
-export const SHARED_TIME = 10_000;
+const SHARED_TIME = 10_000;
 
 /** Страница, отправленная на сервер, а в журнале на столе ещё старая. */
 export interface Unseen {

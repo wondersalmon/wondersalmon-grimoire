@@ -95,7 +95,8 @@ export function createListeners(
 
   /** Мастер обновляет список, игрок просит его это сделать. */
   const refresh = () => {
-    if (isGM) void publish();
+    if (isGM && !knowledge.isReady()) void knowledge.load();
+    else if (isGM) void publish();
     else api.socket.emit('listeners:ask', null, { to: 'gm' });
   };
 

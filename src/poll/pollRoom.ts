@@ -7,7 +7,7 @@ import { tabMemory } from '../shared/tabMemory';
 import type { ChatMessage, ModuleApi } from '../shared/vttg';
 import { type Poll, readPoll, sendResult } from './pollMessage';
 
-export interface Vote {
+interface Vote {
   name: string;
   option: number;
 }

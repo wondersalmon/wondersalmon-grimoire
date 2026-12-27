@@ -414,7 +414,7 @@ describe('из чата в журнал', () => {
     expect(notes[0]!.pages[0]!.content).not.toContain('Два');
   });
 
-  it('вторая вкладка дописывает к строке, которую её журнал ещё не показал', async () => {
+  function openTwoTabs() {
     const first = createApi();
     const second = createApi();
     const stops = [chatToJournal.start(first.api), chatToJournal.start(second.api)];
@@ -424,13 +424,29 @@ describe('из чата в журнал', () => {
       await vi.advanceTimersByTimeAsync(5000);
       await done;
     };
+    const linesOf = ({ notes }: typeof first) =>
+      notes[0]!.pages[0]!.content!.split('\n\n').map((it) => it.split(': ')[1]);
+    return { first, second, press, linesOf };
+  }
+
+  it('вторая вкладка, отставшая на две строки, их не затирает', async () => {
+    const { first, second, press, linesOf } = openTwoTabs();
+    await press(first, 'Раз');
+    second.notes.push(structuredClone({ ...first.notes[0]! }));
+    await press(first, 'Два');
+    await press(first, 'Три');
+    await press(second, 'Четыре');
+    expect(linesOf(second)).toEqual(['Раз', 'Два', 'Три', 'Четыре']);
+  });
+
+  it('вторая вкладка дописывает к строке, которую её журнал ещё не показал', async () => {
+    const { first, second, press, linesOf } = openTwoTabs();
     await press(first, 'Раз');
     second.notes.push(structuredClone({ ...first.notes[0]! }));
     await press(second, 'Два');
     // Первая вкладка о «Два» ещё не знает, но затереть его не должна.
     await press(first, 'Три');
-    const content = first.notes[0]!.pages[0]!.content!;
-    expect(content.split('\n\n').map((it) => it.split(': ')[1])).toEqual(['Раз', 'Два', 'Три']);
+    expect(linesOf(first)).toEqual(['Раз', 'Два', 'Три']);
   });
 
   describe('стол отстаёт от сервера', () => {

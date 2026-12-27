@@ -164,6 +164,7 @@ export const startTongues = (api: ModuleApi): (() => void) =>
     // Список слушателей по этому же событию обновит мастер, просить его не нужно.
     listen(api, onStop, 'actor:updated', () => {
       update();
+      knowledge.adoptLate();
       if (listeners.isGM) listeners.publishSoon();
     });
     onStop(api.settings.onChange('languages', refresh));
@@ -229,7 +230,9 @@ export const startTongues = (api: ModuleApi): (() => void) =>
       icon: 'tabler:language',
       gmOnly: true,
       isVisible: () => knowledge.isOwnList() && knowledge.listOwn().length > 0,
-      onSelect({ entityId }) {
+      async onSelect({ entityId }) {
+        // С непрочитанными отметками окно вышло бы пустым, и сохранение стёрло бы прежние.
+        if (!knowledge.isReady() && !(await knowledge.load())) return;
         const actor = api.scene.getAllActors().find(({ id }) => id === entityId);
         const openedId = api.modals.open({
           title: `Языки: ${actor?.name ?? 'персонаж'}`,

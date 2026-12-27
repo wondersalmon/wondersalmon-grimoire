@@ -135,6 +135,30 @@ export default (table) =>
         Boolean,
       );
       await setPaused(gm, true);
+
+      // Панель выделенного токена не закрывает плашку, ячейки в один ряд и в два.
+      const opened = (it) => it === 1;
+      await gm.select(hero.tokenId);
+      await pickFromList(gm, CREATURE, 'Поставить отряд');
+      await eventually('плашка при выделенном токене', () => count(gm, '.qol-squad'), opened);
+      const view = await gm.eval('[innerWidth, innerHeight]');
+      onTidy('размер окна', ({ gm: master }) => master.size(...view));
+      for (const width of [1440, 1100]) {
+        await gm.size(width, 800);
+        await delay(700);
+        const gap = await gm.eval(`(() => {
+          const panel = document.querySelector('.selected-entity-panel');
+          const bar = document.querySelector('.qol-squad');
+          return panel && bar.getBoundingClientRect().bottom - panel.getBoundingClientRect().top;
+        })()`);
+        check(`плашка выше панели токена, ширина ${width}`, gap !== null && gap <= 0, gap);
+      }
+      await gm.size(...view);
+      await gm.press('Отменить');
+      await gm.eval('document.activeElement?.blur()');
+      await gm.key('Escape');
+      await delay(500);
+
       await pickFromList(gm, CREATURE, 'Поставить отряд');
       await eventually(
         'плашка открыта',

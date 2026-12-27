@@ -1,7 +1,7 @@
 import type { Point, Scene, TokenDecorationContext } from './vttg';
 
 /** Так далеко, в клетках, видит токен в VTTG 1.0.137. Спросить об этом модуль не может. */
-export const SIGHT = 12;
+const SIGHT = 12;
 /** Шаг проверки пути — доля клетки. */
 const STEP = 0.1;
 
