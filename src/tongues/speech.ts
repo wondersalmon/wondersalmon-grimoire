@@ -193,7 +193,7 @@ export const startTongues = (api: ModuleApi): (() => void) =>
         const query = argumentsText.trim().toLowerCase();
         if (!query) {
           select(null);
-          return;
+          return undefined;
         }
         update();
         const { languages } = spoken.value;
@@ -206,6 +206,7 @@ export const startTongues = (api: ModuleApi): (() => void) =>
           return known ? `Можно говорить на языках: ${known}` : (describeEmpty() ?? NO_LANGUAGES);
         }
         select(language.id);
+        return undefined;
       },
     });
 
