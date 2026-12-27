@@ -7,6 +7,7 @@ import {
   listCopies,
   pickFromList,
   placeOf,
+  setChoice,
   shows,
   textOf,
   withTable,
@@ -178,7 +179,11 @@ export default (table) =>
       await delay(700);
       check('лечение пятна не добавляет', (await stains(gm)) === 1, await stains(gm));
 
-      // Убрать выбывших
+      // Убрать выбывших. По умолчанию только из боя, а проверяем и удаление со сцены.
+      const REMOVAL = ['Боевая магия', 'Уборка выбывших', 'Что убирать'];
+      await setChoice(gm, ...REMOVAL, 'scene', (was) =>
+        onTidy('что убирать', ({ gm: master }) => setChoice(master, ...REMOVAL, was)),
+      );
       await hurt(0);
       await gm.press('Убрать выбывших из боя и со сцены: 1');
       await eventually('выбывшая крыса ушла из боя', totals, (it) => !(rat.actorId in it));

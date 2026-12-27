@@ -57,32 +57,42 @@ export default (table) =>
         return { order, left: floor?.moduleData?.[${json(OWNER)}]?.probe ?? null };
       `);
 
-      // 3.7: перерисовываются ли все токены, перенесённые разом?
+      // 3.7: перерисовываются ли все токены, перенесённые разом? Плавный перенос и
+      // мгновенный ведут себя по-разному. Мгновенный последним: он портит рисунок.
       const tokens = [hero, rat, second];
+      const home = [
+        [225, 225],
+        [425, 225],
+        [425, 425],
+      ];
       const look = async () => {
         const places = [];
         for (const { tokenId } of tokens) places.push(await gm.look(tokenId));
         return places;
       };
       const before = await look();
-      await ask(`
-        const places = ${json(
-          [
-            [325, 325],
-            [525, 325],
-            [525, 525],
-          ].map(([x, y], index) => [tokens[index].tokenId, { x, y }]),
-        )};
-        for (const [id, place] of places) api.tokens.move(${json(sceneId)}, id, place);
-      `);
-      await delay(2500);
-      const after = await look();
-      answers['tokens.move подряд: сдвиг рисунка в точках сцены, ждём 100 и 100'] = after.map(
-        ({ x, y, scale }, index) => [
-          Math.round((x - before[index].x) / scale),
-          Math.round((y - before[index].y) / scale),
-        ],
-      );
+      const drawn = [];
+      for (const [animate, shift] of [
+        [true, 100],
+        [true, 0],
+        [false, 100],
+        [false, 0],
+      ]) {
+        await ask(`
+          const places = ${json(
+            home.map(([x, y], index) => [tokens[index].tokenId, { x: x + shift, y: y + shift }]),
+          )};
+          for (const [id, place] of places) api.tokens.move(${json(sceneId)}, id, place, { animate: ${animate} });
+        `);
+        await delay(2500);
+        const after = await look();
+        drawn.push({
+          animate,
+          ждём: shift,
+          видим: after.map(({ x, scale }, index) => Math.round((x - before[index].x) / scale)),
+        });
+      }
+      answers['tokens.move подряд: сдвиг рисунка каждого токена в точках сцены'] = drawn;
 
       // 1.6: что приходит, если второй раз начать бой до ответа на первый? Напоследок:
       // withTable считает своим только бой, начатый через call.

@@ -137,6 +137,24 @@ function onType(choice: SquadChoice, event: Event): void {
   transform: translateX(-50%);
 }
 
+/*
+ * Отряд ставят из списка «Существа», и раскрытый список лежит поверх плашки: справа он
+ * с полосой значков занимает 366 px, слева 62 px у инструментов. Уже 1024 px он во весь экран.
+ */
+@media (1024px <= width < 1500px) {
+  .qol-squad {
+    left: calc(50vw - 152px);
+    max-width: calc(100vw - 444px);
+  }
+}
+
+/* Здесь панель быстрых действий в два ряда. */
+@media (width < 1280px) {
+  .qol-squad {
+    bottom: 126px;
+  }
+}
+
 .qol-squad__row {
   display: flex;
   flex-wrap: wrap;

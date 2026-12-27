@@ -321,3 +321,35 @@ export async function setFeature(gm, tab, name, value, onBefore) {
   }
   await closeSettings(gm);
 }
+
+/**
+ * Выбирает вариант в карточке функции. `onBefore` получает прежний, как в `setFeature`.
+ * `label` — подпись поля, `value` — значение варианта, а не его название.
+ */
+export async function setChoice(gm, tab, name, label, value, onBefore) {
+  const field = `[...document.querySelectorAll('.qol-feature__look label')]
+    .find((it) => it.textContent.trim().startsWith(${json(label)}))?.querySelector('select')`;
+  const open = async () => {
+    // После сбоя карточка могла остаться раскрытой, и нажатие её свернуло бы.
+    await closeSettings(gm);
+    await openSettings(gm);
+    await gm.press(tab);
+    await gm.press(`Настроить: ${name}`);
+    await gm.wait(field, 5);
+    return gm.eval(`${field}.value`);
+  };
+  const before = await open();
+  onBefore?.(before);
+  if (before !== value) {
+    await gm.eval(`(() => {
+      const field = ${field};
+      field.value = ${json(value)};
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await delay(1000);
+    // Открываем заново: так видно сохранённое, а не выбранное.
+    await closeSettings(gm);
+    if ((await open()) !== value) throw new Error(`Настройка «${label}» не сохранилась`);
+  }
+  await closeSettings(gm);
+}
