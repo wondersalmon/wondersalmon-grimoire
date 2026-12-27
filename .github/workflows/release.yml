@@ -43,15 +43,16 @@ jobs:
           # Черновик остаётся, если прошлый запуск оборвался посередине.
           if [ "$state" = true ]; then gh release delete "$GITHUB_REF_NAME" --yes; fi
           if [ "$state" != false ]; then
-            gh release create "$GITHUB_REF_NAME" dist/wondersalmon-grimoire.zip \
+            gh release create "$GITHUB_REF_NAME" dist/wondersalmon-grimoire.zip module.json \
               --verify-tag --title "$GITHUB_REF_NAME" --notes-file dist/notes.md
           fi
-      - name: Архив в релизе тот же, что собран
+      - name: Архив и манифест в релизе те же, что собраны
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern '*.zip' --dir "$RUNNER_TEMP/released"
+          gh release download "$GITHUB_REF_NAME" --pattern wondersalmon-grimoire.zip --pattern module.json --dir "$RUNNER_TEMP/released"
           cmp dist/wondersalmon-grimoire.zip "$RUNNER_TEMP/released/wondersalmon-grimoire.zip"
+          cmp module.json "$RUNNER_TEMP/released/module.json"
       # На main ведёт ссылка на манифест: раньше релиза его обновлять нельзя.
       - name: Обновить main
         run: git push origin "$GITHUB_SHA:refs/heads/main"
