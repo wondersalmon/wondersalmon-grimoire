@@ -164,6 +164,18 @@ describe('твой ход', () => {
     expect(notices).toHaveLength(2);
   });
 
+  it('у участника с двумя ходами подряд различает каждый', () => {
+    const { emit, setEncounter, notices } = setup();
+    const entries = [rat, { ...rat, entryId: 'extra' }, { ...hero, total: 1 }];
+    setEncounter(encounter(0, { entries }));
+    expect(notices).toEqual([]);
+    // Событие о втором ходе не отличить от первого, пока не пришло состояние боя.
+    emit('combat:turn-started', { encounterId: 'fight', actorId: 'rat', round: 1 });
+    expect(notices).toEqual([]);
+    setEncounter(encounter(1, { entries }));
+    expect(notices).toEqual(['Вы ходите следующим: hero']);
+  });
+
   it('не теряет уведомление, когда из очереди убрали выбывшего', () => {
     const { setEncounter, notices } = setup();
     const entries = [entry('dead', 30), ogre, rat, hero];
@@ -722,6 +734,17 @@ describe('выбывшие', () => {
       ['combat.remove', 'ogre'],
       ['tokens.remove', 'scene', 'token-ogre'],
     ]);
+  });
+
+  it('участника с двумя ходами считает и убирает один раз', async () => {
+    const { setEncounter, probe, slots, calls } = await setup();
+    setEncounter(encounter(0, { entries: [ogre, { ...ogre, entryId: 'extra' }, rat] }));
+    probe('ogre', 0);
+    await nextTick();
+    const button = mount(slots.get('toolbar:buttons')!).get('button');
+    expect(button.text()).toBe('1');
+    await button.trigger('click');
+    expect(calls).toEqual([['combat.remove', 'ogre']]);
   });
 
   it('пока не попросили, токены со сцены не трогает', async () => {

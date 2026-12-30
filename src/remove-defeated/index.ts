@@ -8,7 +8,7 @@ import { addToToolbar } from '../shared/toolbar';
 import type { Encounter } from '../shared/vttg';
 import ToolbarButton from '../shared/ToolbarButton.vue';
 import { createDefeatedTracker } from '../shared/defeated';
-import { hasOwner } from '../shared/turnOrder';
+import { hasOwner, listFighters } from '../shared/turnOrder';
 
 const SKULL = [
   'M12 4a7 7 0 0 0-7 7c0 2.4 1.2 4 3 5v2.5h8V16c1.8-1 3-2.6 3-5a7 7 0 0 0-7-7Z',
@@ -38,7 +38,7 @@ export const removeDefeated: Feature = {
       const getPlace = () => (fromScene.value ? 'из боя и со сцены' : 'из боя');
 
       const listWithoutHealth = () =>
-        encounter.value?.entries.filter(({ actorId }) => defeated.isDefeated(actorId)) ?? [];
+        listFighters(encounter.value).filter(({ actorId }) => defeated.isDefeated(actorId));
       const listDefeated = () => listWithoutHealth().filter((entry) => !hasOwner(entry));
 
       function explain(): void {

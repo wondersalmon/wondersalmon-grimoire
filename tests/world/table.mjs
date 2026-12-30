@@ -202,6 +202,66 @@ export default (table) =>
         await placeOf(gm, rat.tokenId),
       );
 
+      // Посадка: носитель крупный, иначе пассажир закрыл бы его от щелчка.
+      const carrierOf = (user) =>
+        user.eval(
+          `globalThis.__vttgBridge.api.scene.getCurrentScene().tokens.find(({ id }) => id === '${hero.tokenId}')?.carriedBy?.tokenId ?? null`,
+        );
+      const isSeated = async (title) => {
+        for (const [who, user] of both) {
+          await eventually(
+            `${title}, ${who}`,
+            () => carrierOf(user),
+            (it) => it === rat.tokenId,
+          );
+        }
+      };
+      const unseat = async (title) => {
+        await gm.menu(hero.tokenId, 'Открепить');
+        await eventually(
+          title,
+          () => carrierOf(gm),
+          (it) => it === null,
+        );
+      };
+      const placeHero = async (x, place) => {
+        await gm.call('tokens.move', sceneId, hero.tokenId, { x, y: 325 });
+        await eventually(
+          `герой на месте ${place}`,
+          () => placeOf(player, hero.tokenId),
+          isAt(place),
+        );
+        await delay(700);
+      };
+      const userId = (await player.state()).user.id;
+      await gm.call('creatures.update', rat.actorId, { ownerIds: [userId], token: { scale: 2 } });
+      await placeHero(675, '650,300');
+      await player.select(hero.tokenId);
+      await player.menu(rat.tokenId, 'Посадить сюда выделенных');
+      await isSeated('игрок посадил свой токен на свой');
+      await unseat('мастер ссадил посаженного игроком');
+
+      await placeHero(725, '700,300');
+      await gm.select(hero.tokenId);
+      await gm.menu(rat.tokenId, 'Прикрепить сюда выделенных');
+      await isSeated('стоящего на носителе везёт VTTG');
+      await gm.call('tokens.move', sceneId, rat.tokenId, { x: 650, y: 450 });
+      for (const [who, user] of both) {
+        await eventually(
+          `пассажир приехал на своём месте, ${who}`,
+          () => placeOf(user, hero.tokenId),
+          isAt('600,400'),
+        );
+      }
+      await delay(700);
+      await unseat('«Открепить» ссаживает');
+      await gm.call('creatures.update', rat.actorId, { ownerIds: [], token: { scale: 1 } });
+      // В одной клетке щелчок достался бы только верхнему: возвращаем обоих на прежние места.
+      await gm.call('tokens.move', sceneId, rat.tokenId, { x: 725, y: 325 });
+      await eventually('крыса вернулась', () => placeOf(gm, rat.tokenId), isAt('700,300'));
+      await placeHero(625, '600,300');
+      await delay(700);
+
       // Собрать группу: зовём всех на пустую клетку в 250 точках выше второй крысы.
       // Ниже нельзя: внизу экрана токены закрывает карточка выделенного персонажа.
       const { x, y, scale } = await gm.look(second.tokenId);

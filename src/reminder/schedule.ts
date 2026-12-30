@@ -43,12 +43,14 @@ export function schedule(
   turn: Pick<CombatTurn, 'actorId'> | null,
   actorId: string,
   rounds: number,
+  /** Походит ли тот, чей сейчас ход, в этом раунде ещё раз. */
+  hasTurnLeft = false,
 ): Due {
   // До первого хода VTTG держит раунд 0, а все ходы ещё впереди.
   if (round < 1) return { round: 1 + rounds, lastRound: 1 + rounds };
   if (rounds > 0) return { round: round + rounds, lastRound: round + rounds };
   // Свой ход уже начался, значит, ближайшее начало — в следующем раунде.
-  if (turn?.actorId === actorId) return { round: round + 1, lastRound: round + 1 };
+  if (turn?.actorId === actorId && !hasTurnLeft) return { round: round + 1, lastRound: round + 1 };
   // Был ли ход в этом раунде, узнать нельзя: порядок бывает не по инициативе.
   return { round, lastRound: round + 1 };
 }

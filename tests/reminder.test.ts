@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AUTHOR_DELAY, reminder } from '../src/reminder';
 import { isDue, parseReminder, type Reminder, schedule } from '../src/reminder/schedule';
+import { hasTurnLeft } from '../src/shared/turnOrder';
 import type { CombatEntry, Encounter } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
@@ -66,6 +67,16 @@ describe('срок', () => {
     });
     expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 0)).toEqual({
       round: 4,
+      lastRound: 4,
+    });
+  });
+
+  it('ноль раундов у того, кто походит в этом раунде ещё раз, — этот же раунд', () => {
+    const twice = [entry('ogre', 20), { ...entry('ogre', 5), entryId: 'extra' }, entry('rat', 15)];
+    const at = (index: number) => hasTurnLeft(encounter(index, 1, { entries: twice }), 'ogre');
+    expect([at(0), at(2)]).toEqual([true, false]);
+    expect(schedule({ round: 3 }, { actorId: 'ogre' }, 'ogre', 0, true)).toEqual({
+      round: 3,
       lastRound: 4,
     });
   });

@@ -10,7 +10,7 @@ import type { Feature } from '../shared/featureRunner';
 import { createHealthProbe } from '../shared/healthProbe';
 import { LOG_TAG } from '../shared/report';
 import { listen, withCleanups } from '../shared/scope';
-import { findObstacles, isSeen, toEye } from '../shared/sight';
+import { areSeen, toEye } from '../shared/sight';
 import { trackTokens } from '../shared/tokenContexts';
 import { hasOwner } from '../shared/turnOrder';
 import { addToToolbar } from '../shared/toolbar';
@@ -149,18 +149,20 @@ export const blood: Feature = {
       }
 
       /** Пятно лежит в открытых данных этажа, поэтому удар, которого игроки не видят, следа не оставляет. */
-      function isWitnessed({ sceneId, getToken }: TokenDecorationContext, stain: Stain): boolean {
+      function isWitnessed(context: TokenDecorationContext, { x, y }: Stain): boolean {
+        const { sceneId, getToken } = context;
         const scene = api.scene.getCurrentScene();
         if (scene?.id !== sceneId) return false;
         const cellSize = scene.gridSettings?.cellSize || DEFAULT_CELL;
         if (!scene.visionSettings?.playerVisionEnabled) return true;
         const floorId = getToken()?.floorId || 'base';
-        const viewers = [...tokens.values()].flatMap((context) => {
-          const entity = context.getEntity();
-          const isHere = (context.getToken()?.floorId || 'base') === floorId;
-          return entity && hasOwner(entity) && isHere ? (toEye(context) ?? []) : [];
+        const viewers = [...tokens.values()].flatMap((viewer) => {
+          const entity = viewer.getEntity();
+          const isHere = (viewer.getToken()?.floorId || 'base') === floorId;
+          return entity && hasOwner(entity) && isHere ? (toEye(api, viewer) ?? []) : [];
         });
-        return isSeen(stain, viewers, findObstacles(scene.drawings, floorId), cellSize);
+        const z = toEye(api, context)?.z;
+        return z !== undefined && areSeen(api, [{ x, y, z }], viewers, cellSize)[0] === true;
       }
 
       /** Сравнивает здоровье с прошлым. Первое показание токена — только точка отсчёта. */

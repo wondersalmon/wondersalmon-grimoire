@@ -7,11 +7,12 @@ import type {
   PixiNode,
   Point,
   SceneToken,
+  SightPoint,
   TokenDecorationContext,
   WorldEntity,
 } from '../shared/vttg';
 import { isRecord } from '../shared/guards';
-import { findExit, findObstacles, toEye } from '../shared/sight';
+import { findExit, toEye } from '../shared/sight';
 import { trackTokens } from '../shared/tokenContexts';
 import { hasOwner } from '../shared/turnOrder';
 import { drawGhost } from './drawing';
@@ -59,22 +60,23 @@ function helpPlayers(api: ModuleApi, onStop: (cleanup: () => void) => void): voi
     if (token.hidden || !isEnemy(token, entity)) return;
 
     const { floorId = 'base' } = token;
-    const viewers = new Map<string, Point[]>();
+    const viewers = new Map<string, SightPoint[]>();
     for (const context of tokens.values()) {
       const place = context.getToken();
       if (context.sceneId !== sceneId || !place || (place.floorId ?? 'base') !== floorId) continue;
-      const eye = toEye(context);
+      const eye = toEye(api, context);
       if (!eye) continue;
       for (const userId of context.getEntity()?.ownerIds ?? []) {
         if (userId) viewers.set(userId, [...(viewers.get(userId) ?? []), eye]);
       }
     }
 
+    const z = toEye(api, mover)?.z;
+    if (z === undefined) return;
     const half = mover.getSize() / 2;
-    const middle = ({ x, y }: Point) => ({ x: x + half, y: y + half });
-    const obstacles = findObstacles(scene.drawings, floorId);
+    const middle = ({ x, y }: Point) => ({ x: x + half, y: y + half, z });
     viewers.forEach((eyes, userId) => {
-      const exit = findExit(middle(from), middle(to), eyes, obstacles, cellSize);
+      const exit = findExit(api, middle(from), middle(to), eyes, cellSize);
       if (!exit) return;
       const place = { x: Math.round(exit.x - half), y: Math.round(exit.y - half) };
       api.socket.emit(EXIT, { tokenId, ...place }, { to: [userId] });

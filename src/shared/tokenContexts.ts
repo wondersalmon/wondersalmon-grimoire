@@ -1,6 +1,6 @@
 import type { ModuleApi, TokenDecorationContext } from './vttg';
 
-interface Handlers {
+export interface TokenHandlers {
   onCreate?(context: TokenDecorationContext): void;
   onUpdate?(context: TokenDecorationContext): void;
   /** Токен убрали. При смене сцены VTTG об этом не сообщает. */
@@ -12,7 +12,7 @@ export function trackTokens(
   api: ModuleApi,
   onStop: (cleanup: () => void) => void,
   id: string,
-  { onCreate, onUpdate, onRemove }: Handlers = {},
+  { onCreate, onUpdate, onRemove }: TokenHandlers = {},
 ): ReadonlyMap<string, TokenDecorationContext> {
   const contexts = new Map<string, TokenDecorationContext>();
   api.canvas.registerTokenDecoration({

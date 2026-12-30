@@ -2,6 +2,7 @@ import { h, markRaw, onUnmounted, type ShallowRef } from 'vue';
 
 import { reportFailure } from '../shared/report';
 import type { CombatTurn, Encounter, ModuleApi, TokenMenuContext } from '../shared/vttg';
+import { hasTurnLeft } from '../shared/turnOrder';
 import ReminderWindow from './ReminderWindow.vue';
 import { type Draft, type Due, type Reminder, schedule } from './schedule';
 import type { ReminderStore } from './store';
@@ -51,7 +52,8 @@ export function addReminderEditor(
       // Пока окно открыто, бой мог смениться, а участника — убрать.
       if (!state?.isActive || state.id !== encounterId) return null;
       if (!state.entries.some((entry) => entry.actorId === actorId)) return null;
-      return schedule(state, api.combat.getCurrentTurn(), actorId, rounds);
+      const turn = api.combat.getCurrentTurn();
+      return schedule(state, turn, actorId, rounds, hasTurnLeft(state, actorId));
     }
 
     async function onAdd({ text, rounds, audience }: Draft): Promise<boolean> {

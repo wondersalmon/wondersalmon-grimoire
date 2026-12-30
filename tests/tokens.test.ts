@@ -5,9 +5,8 @@ import { flushPromises } from '@vue/test-utils';
 import { attach } from '../src/attach';
 import { gather } from '../src/gather';
 import { findPlaces } from '../src/shared/places';
-import { createTokenMover, REDRAW_DELAY } from '../src/shared/tokenMover';
 import type { Feature } from '../src/shared/featureRunner';
-import { createApi } from './fakeApi';
+import { createApi, USER_ID } from './fakeApi';
 
 const stops: Array<() => void> = [];
 afterEach(() => stops.splice(0).forEach((stop) => stop()));
@@ -108,27 +107,19 @@ describe('собрать группу сюда', () => {
     expect(calls[0]!.at(-1)).toEqual({ animate: false, floorId: 'attic' });
   });
 
-  it('потом ставит токены туда же ещё раз, чтобы VTTG их перерисовал', () => {
-    vi.useFakeTimers();
-    const { add, select, menu, openFloor, where, walk, calls } = setup([gather]);
+  it('пассажира не ссаживает, если собирают и его носителя', () => {
+    const { add, select, menu, openFloor, calls } = setup([gather]);
     openFloor('gather-grid');
-    add('a', 0);
-    add('b', 100);
-    select('a', 'b');
+    add('ship', 0);
+    add('horse', 0, 0, { carriedBy: { tokenId: 'ship' } });
+    add('rider', 0, 0, { carriedBy: { tokenId: 'horse' } });
+    const moved = () => calls.splice(0).map(([, , id]) => id);
+    select('ship', 'rider');
     void menu.get('gather')!.onSelect(point);
-    const place = where('a');
-    void walk('b', 1500);
-    calls.length = 0;
-    // Токены ещё едут: перенос посреди движения VTTG не рисует.
-    vi.advanceTimersByTime(REDRAW_DELAY);
-    expect(calls).toEqual([]);
-    vi.advanceTimersByTime(5000);
-    expect(calls.map(([name, , id]) => [name, id]).sort()).toEqual([
-      ['tokens.move', 'a'],
-      ['tokens.move', 'b'],
-    ]);
-    expect([where('a'), where('b')]).toEqual([place, [1500, 0]]);
-    vi.useRealTimers();
+    expect(moved()).toEqual(['ship']);
+    select('rider');
+    void menu.get('gather')!.onSelect(point);
+    expect(moved()).toEqual(['rider']);
   });
 
   it('игроку недоступно', () => {
@@ -205,6 +196,7 @@ describe('прикрепление', () => {
       try {
         const fake = setup([attach]);
         for (let i = 0; i < size; i++) fake.add(`token-${i}`, 0);
+        await flushPromises();
         const readScene = vi.spyOn(fake.api.scene, 'getCurrentScene');
         for (let i = 0; i < size; i++) {
           const id = `token-${i}`;
@@ -364,23 +356,188 @@ describe('прикрепление', () => {
     expect(fake.notices.at(-1)).toBe('Не удалось открепить токен: Нет связи');
     vi.restoreAllMocks();
   });
+
+  describe('стоящего на носителе возит VTTG', () => {
+    async function seated() {
+      const fake = setup([attach]);
+      fake.add('horse', 100);
+      fake.add('rider', 110, 10);
+      fake.select('rider');
+      await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+      return fake;
+    }
+    const names = (calls: Array<[string, ...unknown[]]>) => calls.map(([name]) => name);
+
+    it('сам модуль его не двигает, «Открепить» ссаживает', async () => {
+      const { calls, stored, walk, menu, context } = await seated();
+      expect(calls).toEqual([['tokens.attach', 'scene', 'rider', 'horse']]);
+      expect(stored.size).toBe(0);
+      calls.length = 0;
+      await walk('horse', 500);
+      expect(calls).toEqual([]);
+      expect(menu.get('detach')!.isVisible!(context('rider'))).toBe(true);
+      await menu.get('detach')!.onSelect(context('rider'));
+      expect(names(calls)).toEqual(['tokens.detach']);
+      expect(menu.get('detach')!.isVisible!(context('rider'))).toBe(false);
+    });
+
+    it('на другом этаже — не на носителе', async () => {
+      const fake = setup([attach]);
+      fake.add('horse', 100);
+      fake.add('rider', 100, 0, { floorId: 'attic' });
+      fake.select('rider');
+      await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+      expect(names(fake.calls)).not.toContain('tokens.attach');
+    });
+
+    it('кто ехал рядом и встал на носителя, прежнюю связь теряет', async () => {
+      const fake = await linked();
+      fake.moveToken('rider', { x: 100, y: 0 });
+      await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+      expect(names(fake.calls)).toContain('tokens.attach');
+      expect(fake.stored.size).toBe(0);
+      await fake.menu.get('detach')!.onSelect(fake.context('rider'));
+      expect(fake.menu.get('detach')!.isVisible!(fake.context('rider'))).toBe(false);
+    });
+
+    it('с прежнего носителя ссаживает, прежде чем поставить в строй', async () => {
+      const { add, walk, where, menu, context, calls } = await seated();
+      add('cart', 300);
+      calls.length = 0;
+      await menu.get('attach')!.onSelect(context('cart'));
+      expect(names(calls)).toContain('tokens.detach');
+      await walk('cart', 400);
+      expect(where('rider')).toEqual([210, 10]);
+    });
+
+    it('посадка средствами VTTG снимает прежнюю связь', async () => {
+      const fake = setup([attach]);
+      fake.add('cart', 100);
+      fake.add('hero', 150);
+      fake.select('hero');
+      await fake.menu.get('attach')!.onSelect(fake.context('cart'));
+      expect(fake.stored.has('attached:scene/hero')).toBe(true);
+      // Посадили на месте: токен не сдвинулся, хука нет, обновилось только украшение.
+      fake.moveToken('hero', { x: 150, y: 0, carriedBy: { tokenId: 'horse' } });
+      await flushPromises();
+      expect(fake.stored.has('attached:scene/hero')).toBe(false);
+      fake.moveToken('hero', { x: 1000, y: 0, carriedBy: null });
+      await fake.walk('cart', 200);
+      expect(fake.where('hero')).toEqual([1000, 0]);
+    });
+
+    it('угловой на большом корабле держит место в строю', async () => {
+      const fake = setup([attach]);
+      fake.add('ship', 100, 100);
+      fake.add('sailor', 100, 100);
+      fake.add('captain', 150, 150);
+      const base = fake.decorations.get('attach-size')!;
+      base.create({
+        ...fake.contextOf('ship'),
+        getSize: () => 200,
+      });
+      fake.select('sailor', 'captain');
+      await fake.menu.get('attach')!.onSelect(fake.context('ship'));
+      const seated = fake.calls.filter(([name]) => name === 'tokens.attach');
+      expect(seated).toEqual([['tokens.attach', 'scene', 'captain', 'ship']]);
+      expect(fake.stored.get('attached:scene/sailor')).toBe('ship');
+    });
+
+    it('«Открепить» снимает разрешение, даже если владелец стёр связь с токена', async () => {
+      const fake = setup([attach]);
+      fake.add('horse', 100);
+      fake.add('hero', 150);
+      fake.select('hero');
+      await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+      const target = { kind: 'token', id: 'hero', sceneId: 'scene' } as const;
+      await fake.api.moduleData.delete(target, 'attached');
+      fake.moveToken('hero', { x: 150, y: 0, carriedBy: { tokenId: 'horse' } });
+      await fake.menu.get('detach')!.onSelect(fake.context('hero'));
+      await flushPromises();
+      await fake.api.moduleData.set(target, 'attached', { carrierId: 'horse', dx: 700, dy: 0 });
+      await fake.walk('horse', 300);
+      expect(fake.where('hero')).toEqual([150, 0]);
+    });
+
+    it('круга не даёт и через посаженного', async () => {
+      const { select, menu, context } = await seated();
+      select('horse');
+      expect(menu.get('attach')!.isVisible!(context('rider'))).toBe(false);
+    });
+
+    it('об отказе VTTG сообщает его словами', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const fake = setup([attach]);
+      fake.add('horse', 100);
+      fake.add('rider', 100);
+      fake.select('rider');
+      fake.api.tokens.attach = async () => ({ ok: false, reason: 'Свободных мест нет' });
+      await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+      expect(fake.notices).toEqual(['Не удалось прикрепить: 1 из 1: Свободных мест нет']);
+      expect(fake.stored.size).toBe(0);
+      vi.restoreAllMocks();
+    });
+  });
 });
 
-describe('перерисовка после переноса', () => {
-  it('у каждой сцены своя', () => {
-    vi.useFakeTimers();
-    const { api, add, calls } = setup([]);
-    add('a', 0);
-    const mover = createTokenMover(api, 'test');
-    const token = api.scene.getCurrentScene()!.tokens[0]!;
-    mover.move('scene', token, { x: 100, y: 0 }, { animate: false });
-    vi.advanceTimersByTime(REDRAW_DELAY - 100);
-    // Перенос на другой сцене не откладывает первый и не забирает его токены.
-    mover.move('other', token, { x: 0, y: 0 }, { animate: false });
-    calls.length = 0;
-    vi.advanceTimersByTime(100);
-    expect(calls.map(([name, sceneId]) => [name, sceneId])).toEqual([['tokens.move', 'scene']]);
-    mover.stop();
-    vi.useRealTimers();
+describe('игрок сажает свои токены', () => {
+  function own() {
+    const fake = setup([attach], false);
+    fake.entities.push(
+      { id: 'mine', ownerIds: [USER_ID] },
+      { id: 'foe', ownerIds: [] },
+      { id: 'friend', ownerIds: ['friend'] },
+    );
+    fake.add('horse', 100, 0, { actorId: 'mine' });
+    fake.add('hero', 150, 0, { actorId: 'mine' });
+    fake.add('pet', 50, 0, { actorId: 'mine' });
+    fake.add('troll', 200, 0, { actorId: 'foe' });
+    fake.add('ally', 250, 0, { actorId: 'friend' });
+    const isVisible = (id: string) => fake.menu.get('seat')!.isVisible!(fake.context(id));
+    return { ...fake, isVisible };
+  }
+
+  it('всех выделенных сразу, но только своих', async () => {
+    const { select, menu, context, calls, isVisible } = own();
+    expect([...menu.keys()]).toEqual(['seat']);
+    select('hero', 'pet', 'troll', 'ally', 'horse');
+    expect(isVisible('horse')).toBe(true);
+    await menu.get('seat')!.onSelect(context('horse'));
+    expect(calls).toEqual([
+      ['tokens.attach', 'scene', 'hero', 'horse'],
+      ['tokens.attach', 'scene', 'pet', 'horse'],
+    ]);
+    // Оба уже едут, а посадить лошадь на всадника — круг.
+    expect(isVisible('horse')).toBe(false);
+    select('horse');
+    expect(isVisible('hero')).toBe(false);
+  });
+
+  it('на чужой токен и с чужим выделением пункта нет', () => {
+    const { select, isVisible } = own();
+    expect(isVisible('horse')).toBe(false);
+    select('hero');
+    expect([isVisible('troll'), isVisible('ally'), isVisible('hero')]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    select('troll');
+    expect(isVisible('horse')).toBe(false);
+  });
+
+  it('узнаёт причину отказа', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { api, select, menu, context, notices } = own();
+    api.tokens.attach = async (_scene, id) =>
+      id === 'pet' ? { ok: false, reason: 'Фишки стоят не вплотную' } : { ok: true };
+    select('hero', 'pet');
+    await menu.get('seat')!.onSelect(context('horse'));
+    expect(notices).toEqual(['Не удалось посадить: 1 из 2: Фишки стоят не вплотную']);
+    vi.restoreAllMocks();
+  });
+
+  it('у мастера пункта нет', () => {
+    expect(setup([attach]).menu.has('seat')).toBe(false);
   });
 });
