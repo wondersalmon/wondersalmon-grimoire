@@ -8,8 +8,9 @@
   "manifest": "https://raw.githubusercontent.com/wondersalmon/wondersalmon-grimoire/main/module.json",
   "download": "https://github.com/wondersalmon/wondersalmon-grimoire/releases/download/v0.2.0/wondersalmon-grimoire.zip",
   "language": "ru",
-  "compatibility": { "minimum": "1.0.137" },
+  "compatibility": { "minimum": "1.0.225" },
   "apiVersion": 2,
+  "features": ["carrying"],
   "permissions": [
     "canvas",
     "scene-write",

@@ -6,7 +6,7 @@ import { prefersReducedMotion } from '../shared/motion';
 import { listen, withCleanups } from '../shared/scope';
 import type { CombatTurn, PixiGraphics, TokenDecorationContext } from '../shared/vttg';
 import { createDefeatedTracker } from '../shared/defeated';
-import { findNextEntry } from '../shared/turnOrder';
+import { findNextEntry, getTurnId } from '../shared/turnOrder';
 import { ringLook, SPIN_TIME } from './look';
 
 const DECORATION = 'turn-ring';
@@ -47,7 +47,7 @@ export const turnRing: Feature = {
        * Кто уже ходил в самом дальнем раунде боя: откат мастером назад уведомлений
        * не повторяет. Место в очереди не годится, оно сдвигается с уходом выбывших.
        */
-      let reached = { encounterId: '', round: 0, actorIds: new Set<string>() };
+      let reached = { encounterId: '', round: 0, turnIds: new Set<string>() };
 
       function draw({ getToken, getSize }: TokenDecorationContext, ring: PixiGraphics): void {
         visible.delete(ring);
@@ -76,14 +76,16 @@ export const turnRing: Feature = {
         if (!fresh || !encounter || encounter.id !== fresh.encounterId) return;
         const turn = api.combat.getCurrentTurn();
         if (turn?.actorId !== fresh.actorId || turn.round !== fresh.round) return;
-        fresh = null;
 
         const { id, round } = encounter;
         if (reached.encounterId !== id || round > reached.round) {
-          reached = { encounterId: id, round, actorIds: new Set() };
+          reached = { encounterId: id, round, turnIds: new Set() };
         }
-        if (round < reached.round || reached.actorIds.has(turn.actorId)) return;
-        reached.actorIds.add(turn.actorId);
+        // Два хода одного участника подряд различимы, только когда придёт состояние боя.
+        const turnId = getTurnId(encounter, turn.actorId);
+        if (round < reached.round || reached.turnIds.has(turnId)) return;
+        reached.turnIds.add(turnId);
+        fresh = null;
 
         const userId = api.scene.getLoggedUserId();
         const next = findNextEntry(encounter, turn.actorId, defeated.isDefeated);

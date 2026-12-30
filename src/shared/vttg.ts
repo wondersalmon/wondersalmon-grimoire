@@ -48,6 +48,11 @@ export interface Point {
   y: number;
 }
 
+/** Точка сцены. `z` — абсолютная высота в единицах сцены, остальное в пикселях. */
+export interface SightPoint extends Point {
+  z: number;
+}
+
 export type Disposition = 'friendly' | 'neutral' | 'hostile';
 
 export interface SceneToken {
@@ -61,6 +66,8 @@ export interface SceneToken {
   floorId?: string;
   /** Скрыта от игроков. */
   hidden?: boolean;
+  /** На ком едет. Пишет только сервер. */
+  carriedBy?: { tokenId: string } | null;
   /** Своё отношение токена. Нет поля — берётся у персонажа или существа. */
   disposition?: Disposition;
 }
@@ -73,14 +80,6 @@ export interface Scene {
   readonly gridSettings?: { cellSize?: number };
   /** `playerVisionEnabled` — игрок видит только то, что видят его токены. */
   readonly visionSettings?: { playerVisionEnabled?: boolean };
-  /** Стены, двери, окна и рисунки. */
-  readonly drawings?: ReadonlyArray<{
-    type?: string;
-    points?: readonly number[];
-    blocksVision?: boolean;
-    doorState?: string;
-    floorId?: string;
-  }>;
 }
 
 /** Актёр или существо. Поля `system` у каждой системы свои. */
@@ -98,6 +97,8 @@ export interface WorldEntity {
 
 export interface CombatEntry {
   actorId: string;
+  /** Есть у дополнительных ходов участника, у первого — нет. */
+  entryId?: string;
   actorName: string;
   ownerIds?: readonly (string | null)[] | null;
   /** Игроки видят «Неизвестный» вместо имени. */
@@ -284,7 +285,7 @@ export interface PixiTextOptions {
   };
 }
 
-/** Сетка сцены. Поля проверены в VTTG 1.0.137. */
+/** Сетка сцены. Поля проверены в VTTG 1.0.225. */
 export interface GridSettings {
   shape?: string;
   cellSize?: number;
@@ -385,6 +386,12 @@ export interface MenuItem<Target extends string, Context> {
   onSelect(context: Context): void | Promise<unknown>;
 }
 
+export interface CarryOutcome {
+  ok: boolean;
+  /** Почему нельзя, словами для человека. */
+  reason?: string;
+}
+
 export interface ModuleApi {
   readonly apiVersion: 2;
   readonly moduleId: string;
@@ -420,6 +427,21 @@ export interface ModuleApi {
         floorId: string,
         patch: { moduleData: Record<string, unknown> },
       ): Promise<void>;
+      /** Низ и верх объекта над сценой в её единицах. */
+      getObjectVerticalRange(
+        object: { kind: 'token'; token: SceneToken },
+        sceneId?: string,
+      ): { bottom: number; top: number } | null;
+    };
+    /** Взгляд на открытой сцене. С VTTG 1.0.173. */
+    sight: {
+      /**
+       * Проходят ли лучи сквозь стены, двери, перекрытия и области. Дальность и свет не
+       * проверяет. Пустой ответ — сцена не открыта.
+       */
+      traceRays(
+        rays: ReadonlyArray<{ from: SightPoint; to: SightPoint }>,
+      ): ReadonlyArray<{ visible: boolean }>;
     };
   };
   hooks: {
@@ -535,6 +557,12 @@ export interface ModuleApi {
       position: Point,
       options?: { animate?: boolean; floorId?: string },
     ): void;
+    /**
+     * Сажает токен на другой: дальше VTTG возит его сам. Стоящий на носителе остаётся на
+     * своём месте, подошедший со стороны встаёт в центр. Нужен раздел `carrying`.
+     */
+    attach(sceneId: string, passengerId: string, carrierId: string): Promise<CarryOutcome>;
+    detach(sceneId: string, passengerId: string): Promise<CarryOutcome>;
     /** Существо остаётся в мире. Ctrl+Z такое удаление не отменяет. */
     remove(sceneId: string, tokenId: string): void;
     /** Ставит самостоятельную копию существа. Координаты — центр токена, только мастер. */

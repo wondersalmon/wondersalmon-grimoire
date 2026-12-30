@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ghosts } from '../src/ghosts';
-import { findExit, findObstacles, isSeen } from '../src/shared/sight';
+import { areSeen, findExit } from '../src/shared/sight';
 import type { Encounter } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
@@ -393,7 +393,10 @@ describe('призраки у мастера', () => {
   it('присылает владельцу персонажа, где враг скрылся за стеной', () => {
     const { addToken, entities, moveToken, api, calls, walls } = setup({ isGM: true });
     entities.push({ id: 'hero', ownerIds: ['anna'] }, { id: 'far', ownerIds: ['boris'] });
-    walls.push({ type: 'wall', points: [300, 0, 300, 90], blocksVision: true });
+    walls.push([
+      { x: 300, y: 0 },
+      { x: 300, y: 90 },
+    ]);
     addToken({ sceneId: 'scene', tokenId: 'token-hero' }, { x: 100, y: 0, actorId: 'hero' });
     addToken({ sceneId: 'scene', tokenId: 'token-far' }, { x: 1500, y: 900, actorId: 'far' });
     addToken({ sceneId: 'scene', tokenId: RAT }, { x: 200, y: 200, actorId: 'rat' });
@@ -425,36 +428,34 @@ describe('призраки у мастера', () => {
   });
 });
 
+const WALL = [
+  { x: 100, y: -50 },
+  { x: 100, y: 50 },
+] as const;
+const EYE = { x: 0, y: 0, z: 4 };
+
 describe('где враг скрылся', () => {
-  const eye = [{ x: 0, y: 0 }];
-  const wall = { points: [100, -50, 100, 50], blocksVision: true };
-  const exit = (to: { x: number; y: number }, drawings: object[], from = { x: 50, y: 0 }) =>
-    findExit(from, to, eye, findObstacles(drawings, 'base'), 50);
+  const exit = (toX: number, { fromX = 50, hasWall = false, viewers = [EYE] } = {}) => {
+    const { api, walls } = createApi();
+    if (hasWall) walls.push(WALL);
+    return findExit(api, { ...EYE, x: fromX }, { x: toX, y: 0 }, viewers, 50);
+  };
 
   it('перед стеной, на границе дальности и нигде, если видно до конца', () => {
-    expect(exit({ x: 150, y: 0 }, [wall])!.x).toBeCloseTo(97, -1);
-    expect(exit({ x: 900, y: 0 }, [])!.x).toBeCloseTo(600, -1);
-    expect(exit({ x: 150, y: 0 }, [])).toBeNull();
+    expect(exit(150, { hasWall: true })!.x).toBeCloseTo(97, -1);
+    expect(exit(900)!.x).toBeCloseTo(600, -1);
+    expect(exit(150)).toBeNull();
   });
 
   it('с самого начала не видно — не угадывает', () => {
-    expect(exit({ x: 50, y: 0 }, [wall], { x: 150, y: 0 })).toBeNull();
-    expect(findExit({ x: 0, y: 0 }, { x: 9, y: 0 }, [], [], 50)).toBeNull();
+    expect(exit(50, { fromX: 150, hasWall: true })).toBeNull();
+    expect(exit(9, { viewers: [] })).toBeNull();
   });
 
-  it.each([
-    ['открытая дверь', { ...wall, type: 'door', doorState: 'open' }],
-    ['окно', { ...wall, type: 'window', blocksVision: false }],
-    ['стена другого этажа', { ...wall, floorId: 'attic' }],
-    ['рисунок без точек', { type: 'text' }],
-  ])('не мешает: %s', (_, drawing) => {
-    expect(exit({ x: 150, y: 0 }, [drawing])).toBeNull();
-  });
-
-  it('закрытая дверь и вторая сторона ломаной мешают', () => {
-    expect(exit({ x: 150, y: 0 }, [{ ...wall, type: 'door', doorState: 'closed' }])).not.toBeNull();
-    const corner = { points: [100, -90, 100, -50, 100, 50], blocksVision: true };
-    expect(exit({ x: 150, y: 0 }, [corner])).not.toBeNull();
+  it('сцена не открыта — не угадывает', () => {
+    const { api } = createApi();
+    api.scene.sight.traceRays = () => [];
+    expect(findExit(api, { ...EYE, x: 50 }, { x: 150, y: 0 }, [EYE], 50)).toBeNull();
   });
 });
 
@@ -471,15 +472,20 @@ describe('что знает мастер', () => {
 
 describe('видимость места', () => {
   it('зависит от дальности и стен', () => {
-    const place = { x: 200, y: 0 };
-    const eye = { x: 0, y: 0 };
-    const wall = [
-      { x: 100, y: -50 },
-      { x: 100, y: 50 },
-    ] as const;
-    expect(isSeen(place, [eye], [], 50)).toBe(true);
-    expect(isSeen(place, [eye], [wall], 50)).toBe(false);
-    expect(isSeen(place, [eye], [], 10)).toBe(false);
-    expect(isSeen(place, [], [], 50)).toBe(false);
+    const place = { x: 200, y: 0, z: 4 };
+    const { api, walls } = createApi();
+    expect(areSeen(api, [place], [EYE], 50)).toEqual([true]);
+    expect(areSeen(api, [place], [EYE], 10)).toEqual([false]);
+    expect(areSeen(api, [place], [], 50)).toEqual([false]);
+    walls.push(WALL);
+    expect(areSeen(api, [place, { ...place, x: 90 }], [EYE], 50)).toEqual([false, true]);
+  });
+
+  it('спрашивает VTTG один раз обо всех лучах сразу', () => {
+    const { api } = createApi();
+    const traceRays = vi.spyOn(api.scene.sight, 'traceRays');
+    areSeen(api, [EYE, { ...EYE, x: 50 }], [EYE, { ...EYE, y: 50 }], 50);
+    expect(traceRays).toHaveBeenCalledTimes(1);
+    expect(traceRays.mock.calls[0]![0]).toHaveLength(4);
   });
 });

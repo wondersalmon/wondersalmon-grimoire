@@ -14,7 +14,7 @@ import type {
   PixiGraphics,
   PixiText,
   PixiTextOptions,
-  Scene,
+  Point,
   SceneFloor,
   SceneToken,
   SettingDefinition,
@@ -117,6 +117,11 @@ export class FakeText implements PixiText {
   }
 }
 
+const side = (a: Point, b: Point, { x, y }: Point): number =>
+  Math.sign((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x));
+const cross = (a: Point, b: Point, c: Point, d: Point): boolean =>
+  side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+
 /** Поддельный API VTTG. Повторяет только то, что обещает документация. */
 export function createApi(
   settings: Record<string, SettingValue> = {},
@@ -132,7 +137,8 @@ export function createApi(
   const layers = new Map<string, Layer>();
   const tools = new Map<string, Tool>();
   let copyCount = 0;
-  const walls: Array<NonNullable<Scene['drawings']>[number]> = [];
+  /** Стены сцены, каждая — отрезок. */
+  const walls: Array<readonly [Point, Point]> = [];
   const menu = new Map<string, AnyMenuItem>();
   const tokenData = new Map<string, unknown>();
   const tokens: TokenDecorationContext[] = [];
@@ -219,7 +225,7 @@ export function createApi(
         const id = currentSceneId.value;
         if (id === null) return null;
         const size = { width: 2000, height: 2000, gridSettings: { cellSize: 50 } };
-        return { id, tokens: id === 'scene' ? [...places.values()] : [], drawings: walls, ...size };
+        return { id, tokens: id === 'scene' ? [...places.values()] : [], ...size };
       },
       floors: {
         getFloors: () => [...floors.values()],
@@ -229,6 +235,11 @@ export function createApi(
           floors.set(floorId, { ...floor, moduleData: structuredClone(merged) });
           emit('floors:changed', sceneId);
         },
+        getObjectVerticalRange: () => ({ bottom: 0, top: 5 }),
+      },
+      sight: {
+        traceRays: (rays) =>
+          rays.map(({ from, to }) => ({ visible: !walls.some(([a, b]) => cross(from, to, a, b)) })),
       },
     },
     hooks: {
@@ -330,6 +341,17 @@ export function createApi(
           report();
           apply();
         });
+      },
+      attach: async (...args) => {
+        calls.push(['tokens.attach', ...args]);
+        const [, id, tokenId] = args;
+        places.set(id, { ...places.get(id)!, carriedBy: { tokenId } });
+        return { ok: true };
+      },
+      detach: async (...args) => {
+        calls.push(['tokens.detach', ...args]);
+        places.set(args[1], { ...places.get(args[1])!, carriedBy: null });
+        return { ok: true };
       },
       remove: (...args) => void calls.push(['tokens.remove', ...args]),
       placeCopy: async (...args) => {
@@ -512,6 +534,7 @@ export function createApi(
       }
       return { drawn };
     },
+    contextOf: (id: string) => tokens.find(({ tokenId }) => tokenId === id)!,
     /** Прячет токен, но оставляет в данных сцены: так VTTG делает с темнотой. */
     conceal: (tokenId: string) => void concealed.add(tokenId),
     /** Проходит кадр анимации. */
