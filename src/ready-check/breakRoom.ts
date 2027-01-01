@@ -43,6 +43,12 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
   const current = shallowRef<Break | null>(null);
   /** Своя отметка, которую мастер ещё не подтвердил. */
   const pending = shallowRef<Status | null>(null);
+  /** Всё, что отправили с тех пор: подтверждение прежней отметки новую не отменяет. */
+  const sent = new Set<Status>();
+  const settle = () => {
+    pending.value = null;
+    sent.clear();
+  };
   const isGM = api.scene.isGM();
   const hello: Hello = { ...me, isGM };
   const pause = createGamePause();
@@ -103,7 +109,8 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     const findMine = (list: readonly Person[] = []) =>
       list.find((it) => it.userId === me.userId)?.status;
     const [before, after] = [findMine(mine?.people), findMine(people)];
-    if (after === pending.value || (before && before !== after)) pending.value = null;
+    const isChangedByGm = !!before && !!after && before !== after && !sent.has(after);
+    if (after === pending.value || isChangedByGm) settle();
     if (!isGM && !mine) pause.start();
     // Мастер вернулся: пока его не было, кто-то мог остаться без перерыва.
     if (isGM && !mine) send();
@@ -135,7 +142,7 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     if (mine && !mark.isActive(mine.id)) {
       const isReplaced = !!next && next.id !== mine.id && !next.isOver;
       current.value = null;
-      pending.value = null;
+      settle();
       pause.end(next?.id === mine.id && next.isPaused);
       if (isReplaced) worldPause?.handOver(mine.id, next.id);
       else worldPause?.end(mine.id);
@@ -190,6 +197,7 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
         return;
       }
       pending.value = status;
+      sent.add(status);
       sendAnswer();
     },
     setCountdown: (minutes: number | null) =>

@@ -218,6 +218,22 @@ describe('перерыв', () => {
     expect(statuses(bard)).toEqual({ bard: 'back' });
   });
 
+  it('подтверждение прежней отметки не отменяет новую', async () => {
+    const { join } = createTable();
+    const [gm, bard] = [join('gm', true), join('bard')];
+    await gm.room.open();
+    const { emit } = bard.api.socket;
+    const late: Array<Parameters<typeof emit>> = [];
+    bard.api.socket.emit = (...event) => void late.push(event);
+    bard.room.answer('away');
+    bard.room.answer('back');
+    bard.api.socket.emit = emit;
+    emit(...late[0]!);
+    expect([bard.room.pending.value, statuses(bard)]).toEqual(['back', { bard: 'away' }]);
+    emit(...late[1]!);
+    expect([bard.room.pending.value, statuses(bard)]).toEqual([null, { bard: 'back' }]);
+  });
+
   it('потерянная отметка не откатывает правку мастера', async () => {
     const { join, leave } = createTable();
     const [gm, bard] = [join('gm', true), join('bard')];
