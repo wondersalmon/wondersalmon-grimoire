@@ -19,6 +19,14 @@ import {
 import { confirmCarry, reportRefusals } from './outcome';
 import { addSeatItem } from './seat';
 
+/** Идущая правка одного токена. */
+interface Operation {
+  /** С какого носителя она сейчас ссаживает: посадка на него — прежняя, а не новая. */
+  leaving?: string;
+  /** С какого уже ссадила или ссаживает: сцена может ещё показывать токен на нём. */
+  left?: string;
+}
+
 const clamp = (value: number, max: number): number => Math.max(0, Math.min(value, max));
 
 /**
@@ -41,6 +49,9 @@ export const attach: Feature = {
       const toKey = (sceneId: string, tokenId: string) => `${sceneId}/${tokenId}`;
       /** Связи, которые посадка отменила, а хранилище об этом ещё не знает. */
       const unsaved = new Map<string, string>();
+      /** Чья правка токена идёт сейчас и какая правка записала последнюю связь. */
+      const running = new Map<string, Operation>();
+      const written = new Map<string, { id: string; by: Operation }>();
       let isLoaded = false;
       const revokedKey = (key: string, link: LinkIdentity) =>
         `revoked/${key}/${retirementKey(link)}`;
@@ -53,9 +64,15 @@ export const attach: Feature = {
         // До первого удачного чтения посадку было не с чем сверить.
         const isFirst = !isLoaded;
         isLoaded = true;
-        scene?.tokens.forEach(({ id, carriedBy }) =>
-          dropStale(scene.id, id, isFirst && !!carriedBy),
-        );
+        scene?.tokens.forEach(({ id, carriedBy }) => {
+          const key = toKey(scene.id, id);
+          const link = activeApproval(key);
+          // Связь, записанную отсюда, сверила сама посадка: данные сцены могли отстать.
+          const isOurs = !!link && written.get(key)?.id === retirementKey(link);
+          const mount = carriedBy?.tokenId;
+          const isOld = isOurs || running.get(key)?.left === mount;
+          dropStale(scene.id, id, isFirst && !isOld ? mount : undefined);
+        });
       }
 
       const approved = createMasterRecords(api, onStop, {
@@ -67,11 +84,20 @@ export const attach: Feature = {
       function change(
         sceneId: string,
         tokenId: string,
-        action: () => Promise<void>,
+        action: (operation: Operation) => Promise<void>,
       ): Promise<void> {
         const key = toKey(sceneId, tokenId);
         const previous = changes.get(key) ?? Promise.resolve();
-        const next = previous.then(action, action);
+        const run = async () => {
+          const operation: Operation = {};
+          running.set(key, operation);
+          try {
+            await action(operation);
+          } finally {
+            running.delete(key);
+          }
+        };
+        const next = previous.then(run, run);
         changes.set(key, next);
         const forget = () => {
           if (changes.get(key) === next) changes.delete(key);
@@ -110,7 +136,7 @@ export const attach: Feature = {
         const isNewMount = !!carrier && carrier !== mounts.get(context);
         if (carrier) mounts.set(context, carrier);
         else mounts.delete(context);
-        dropStale(context.sceneId, context.tokenId, isNewMount);
+        dropStale(context.sceneId, context.tokenId, isNewMount ? carrier : undefined);
       }
 
       const sizes = trackTokenSizes(api, 'attach-size', { onCreate: observe, onUpdate: observe });
@@ -155,7 +181,34 @@ export const attach: Feature = {
         return Math.hypot(from.x - to.x, from.y - to.y) < sizes.getSize(carrier.id) / 2;
       }
 
+      /** Отмены прежних связей новой не касаются. Без уборки они копились бы в мире и на токене. */
+      async function forgetRetired(
+        sceneId: string,
+        tokenId: string,
+        replaced: LinkIdentity | null,
+      ): Promise<void> {
+        const key = toKey(sceneId, tokenId);
+        const target = tokenTarget(sceneId, tokenId);
+        const prefix = `revoked/${key}/`;
+        const ids = new Set(
+          approved.keys().flatMap((it) => (it.startsWith(prefix) ? it.slice(prefix.length) : [])),
+        );
+        if (replaced) ids.add(retirementKey(replaced));
+        // Другой мастер мог уже записать свою связь: её отмена ещё нужна.
+        const current = readApproval(approved.get(key));
+        if (current) ids.delete(retirementKey(current));
+        try {
+          for (const id of ids) {
+            if (approved.get(prefix + id) !== undefined) await approved.delete(prefix + id);
+            if (api.moduleData.get(target, id) != null) await api.moduleData.delete(target, id);
+          }
+        } catch (error) {
+          console.error(`[${api.moduleId}] Старые отмены прикрепления не убраны`, error);
+        }
+      }
+
       async function saveLink(
+        operation: Operation,
         sceneId: string,
         rider: SceneToken,
         carrier: SceneToken,
@@ -169,11 +222,14 @@ export const attach: Feature = {
           await api.moduleData.set(target, DATA_KEY, { ...link, dx, dy });
           return;
         }
+        const key = toKey(sceneId, rider.id);
+        const replaced = readApproval(approved.get(key));
         const previous = readSavedLink(api, target);
         const next = { carrierId: carrier.id, revision: newRevision() };
         await api.moduleData.set(target, DATA_KEY, { ...next, dx, dy });
         try {
-          await approved.set(toKey(sceneId, rider.id), next);
+          await approved.set(key, next);
+          written.set(key, { id: retirementKey(next), by: operation });
         } catch (error) {
           // Если другой мастер уже записал свою связь, не заменяем её при откате.
           if (readSavedLink(api, target)?.revision === next.revision) {
@@ -186,6 +242,7 @@ export const attach: Feature = {
           }
           throw error;
         }
+        await forgetRetired(sceneId, rider.id, replaced);
       }
 
       async function revoke(key: string, link: LinkIdentity | null): Promise<void> {
@@ -194,10 +251,11 @@ export const attach: Feature = {
 
       /**
        * Токен посадили средствами VTTG: прежняя связь больше не нужна. Иначе, сойдя, он
-       * уехал бы через всю карту за старым носителем.
+       * уехал бы через всю карту за старым носителем. `mount` — на кого только что сел.
        */
-      function dropStale(sceneId: string, tokenId: string, isNewMount = false): void {
+      function dropStale(sceneId: string, tokenId: string, mount?: string): void {
         const key = toKey(sceneId, tokenId);
+        const isNewMount = mount !== undefined;
         const isBusy = changes.has(key);
         // Посадку во время другой записи не пропускаем: отмена встанет в очередь за ней.
         if (isBusy && !isNewMount) return;
@@ -211,10 +269,23 @@ export const attach: Feature = {
             api.moduleData.get(tokenTarget(sceneId, tokenId), id) === true;
           if (!isStale) return;
         }
+        // Отменяем то, что было до посадки: прежнюю связь и ту, что в этот миг записывают.
+        // Команда, начатая позже, посадку уже видела, и её связь должна остаться.
+        const stale = link && retirementKey(link);
+        // Ждущая команда к тому же носителю должна записать новую связь, а не поправить эту.
+        if (stale) unsaved.set(key, stale);
+        const active = running.get(key);
+        const writer = active?.leaving === mount ? undefined : active;
         void change(sceneId, tokenId, async () => {
           const current = activeApproval(key);
-          if (!current) return;
-          unsaved.set(key, retirementKey(current));
+          const id = current && retirementKey(current);
+          const last = written.get(key);
+          const isJustWritten = !!writer && last?.id === id && last?.by === writer;
+          if (!current || !id || (id !== stale && !isJustWritten)) {
+            if (unsaved.get(key) === stale) unsaved.delete(key);
+            return;
+          }
+          unsaved.set(key, id);
           await revoke(key, current);
           unsaved.delete(key);
         }).catch((error: unknown) =>
@@ -223,6 +294,7 @@ export const attach: Feature = {
       }
 
       async function attachTo(
+        operation: Operation,
         sceneId: string,
         rider: SceneToken,
         carrier: SceneToken,
@@ -239,9 +311,14 @@ export const attach: Feature = {
           await revoke(key, previous);
           return;
         }
-        if (rideId) await confirmCarry(api.tokens.detach(sceneId, rider.id));
+        if (rideId) {
+          operation.leaving = rideId;
+          operation.left = rideId;
+          await confirmCarry(api.tokens.detach(sceneId, rider.id));
+          operation.leaving = undefined;
+        }
         try {
-          await saveLink(sceneId, rider, carrier);
+          await saveLink(operation, sceneId, rider, carrier);
         } catch (error) {
           if (rideId) {
             try {
@@ -277,10 +354,10 @@ export const attach: Feature = {
         if (!current) return;
         const from = land(rider);
         const to = land(carrier);
-        void change(sceneId, rider.id, async () => {
+        void change(sceneId, rider.id, async (operation) => {
           const link = getLink(sceneId, rider.id);
           if (link?.carrierId === current.carrierId && link.revision === current.revision)
-            await saveLink(sceneId, from, to);
+            await saveLink(operation, sceneId, from, to);
         }).catch((error: unknown) => reportFailure(api, 'Не удалось прикрепить токены', error));
       }
 
@@ -362,12 +439,12 @@ export const attach: Feature = {
           const riders = listRiders(context);
           const results = await Promise.allSettled(
             riders.map(({ id }) =>
-              change(sceneId, id, async () => {
+              change(sceneId, id, async (operation) => {
                 const tokens = getTokens(sceneId);
                 const rider = tokens.find((token) => token.id === id);
                 const carrier = tokens.find((token) => token.id === tokenId);
                 if (rider && carrier && !follows(sceneId, tokens, tokenId, id))
-                  await attachTo(sceneId, rider, carrier);
+                  await attachTo(operation, sceneId, rider, carrier);
               }),
             ),
           );

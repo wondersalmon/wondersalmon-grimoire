@@ -41,6 +41,14 @@ export const RESTORE_TIMEOUT = 5000;
  */
 export function createBreakRoom(api: ModuleApi, me: { userId: string; name: string }) {
   const current = shallowRef<Break | null>(null);
+  /** Своя отметка, которую мастер ещё не подтвердил. */
+  const pending = shallowRef<Status | null>(null);
+  /** Всё, что отправили с тех пор: подтверждение прежней отметки новую не отменяет. */
+  const sent = new Set<Status>();
+  const settle = () => {
+    pending.value = null;
+    sent.clear();
+  };
   const isGM = api.scene.isGM();
   const hello: Hello = { ...me, isGM };
   const pause = createGamePause();
@@ -80,6 +88,12 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     change({ people: [...people, person] });
   }
 
+  function sendAnswer(): void {
+    if (!current.value || !pending.value) return;
+    const answer: Answer = { breakId: current.value.id, ...me, status: pending.value };
+    api.socket.emit('break:answer', answer, { to: 'gm' });
+  }
+
   function accept(payload: unknown): void {
     const state = readState(payload);
     if (!state || !mark.isActive(state.id)) return;
@@ -91,6 +105,12 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
 
     const endsAt = remaining === null ? null : now + remaining;
     current.value = { id, revision, startedAt: now - elapsed, endsAt, people };
+    // Мастер принял отметку или поставил свою: прежнюю больше не повторяем.
+    const findMine = (list: readonly Person[] = []) =>
+      list.find((it) => it.userId === me.userId)?.status;
+    const [before, after] = [findMine(mine?.people), findMine(people)];
+    const isChangedByGm = !!before && !!after && before !== after && !sent.has(after);
+    if (after === pending.value || isChangedByGm) settle();
     if (!isGM && !mine) pause.start();
     // Мастер вернулся: пока его не было, кто-то мог остаться без перерыва.
     if (isGM && !mine) send();
@@ -107,6 +127,8 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
       setPerson({ userId: guest.userId, name: guest.name, status: 'waiting' });
     } else if (isGM || guest.isGM) {
       send([guest.userId]);
+      // Мастера не было, когда мы отвечали. Перерыв он получил строкой выше.
+      if (!isGM) sendAnswer();
     }
   }
 
@@ -120,6 +142,7 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     if (mine && !mark.isActive(mine.id)) {
       const isReplaced = !!next && next.id !== mine.id && !next.isOver;
       current.value = null;
+      settle();
       pause.end(next?.id === mine.id && next.isPaused);
       if (isReplaced) worldPause?.handOver(mine.id, next.id);
       else worldPause?.end(mine.id);
@@ -153,6 +176,7 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
 
   return {
     current,
+    pending,
     isGM,
     userId: me.userId,
     async open(): Promise<void> {
@@ -172,8 +196,9 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
         setPerson({ ...person, status });
         return;
       }
-      const answer: Answer = { breakId: current.value.id, ...me, status };
-      api.socket.emit('break:answer', answer, { to: 'gm' });
+      pending.value = status;
+      sent.add(status);
+      sendAnswer();
     },
     setCountdown: (minutes: number | null) =>
       change({ endsAt: minutes === null ? null : Date.now() + minutes * 60_000 }),

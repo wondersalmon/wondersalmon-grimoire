@@ -20,6 +20,10 @@ const COFFEE = [
 const CAPTION_DURATION = 4000;
 /** Кто зашёл посреди перерыва, объявления о начале уже не видит. */
 const FRESH = 5000;
+/** Время конца отсчёта у игрока плавает вместе с сетью: сдвиг меньше этого — тот же отсчёт. */
+const SAME_COUNTDOWN = 60_000;
+/** Дольше `setTimeout` не умеет и сработал бы сразу. */
+const MAX_DELAY = 2 ** 31 - 1;
 
 /** Перерыв: пауза игры и панель, на которой видно, кто отошёл и кто вернулся. */
 export const readyCheck: Feature = {
@@ -48,6 +52,24 @@ export const readyCheck: Feature = {
           }
         }),
       );
+      /** Конец отсчёта, о котором уже прозвонили. */
+      let rungAt = -Infinity;
+      onStop(
+        watch(
+          () => room.current.value?.endsAt,
+          (endsAt, _, onCleanup) => {
+            const left = (endsAt ?? 0) - Date.now();
+            if (typeof endsAt !== 'number' || left <= 0 || left > MAX_DELAY) return;
+            if (Math.abs(endsAt - rungAt) < SAME_COUNTDOWN) return;
+            const timer = setTimeout(() => {
+              rungAt = endsAt;
+              playChime(api, 'start');
+            }, left);
+            onCleanup(() => clearTimeout(timer));
+          },
+          { immediate: true },
+        ),
+      );
       onStop(
         addToOverlay(api, {
           id: 'ready-check',
@@ -58,6 +80,18 @@ export const readyCheck: Feature = {
       );
 
       if (!room.isGM) return;
+      // Мастер в перерыве занят другим и на панель не смотрит.
+      onStop(
+        watch(
+          () => {
+            const players = room.current.value?.people.filter((it) => it.userId !== userId) ?? [];
+            return players.length > 0 && players.every(({ status }) => status === 'back');
+          },
+          (isEveryoneBack) => {
+            if (isEveryoneBack) api.notifications.success('Все на месте', 'Можно продолжать игру');
+          },
+        ),
+      );
       const render = () => {
         const isOpen = room.current.value !== null;
         return h(ToolbarButton, {

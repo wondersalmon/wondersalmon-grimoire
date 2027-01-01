@@ -535,6 +535,89 @@ describe('прикрепление', () => {
       expect(fake.where('rider')).toEqual([1000, 0]);
     });
 
+    it.each(['cart', 'horse'])(
+      'посадка до команды из очереди не отменяет связь с %s',
+      async (to) => {
+        const fake = await linked();
+        fake.add('cart', 400);
+        const realSet = fake.api.moduleData.set;
+        let finishWriting!: () => void;
+        const finish = new Promise<void>((resolve) => (finishWriting = resolve));
+        fake.api.moduleData.set = async (...args) => {
+          await finish;
+          return realSet(...args);
+        };
+        fake.moveToken('rider', { x: 160, y: 0 });
+        const first = fake.menu.get('attach')!.onSelect(fake.context('horse'));
+        await flushPromises();
+        const second = fake.menu.get('attach')!.onSelect(fake.context(to));
+        fake.moveToken('rider', { x: 160, y: 0, carriedBy: { tokenId: 'wagon' } });
+        finishWriting();
+        await Promise.all([first, second]);
+        await flushPromises();
+        const [from] = fake.where(to) as [number, number];
+        await fake.walk(to, from + 100);
+        expect(fake.where('rider')).toEqual([260, 0]);
+      },
+    );
+
+    it('сидящего прикрепляют в строй, пока мир загружается', async () => {
+      const fake = createApi({}, { isGM: true });
+      const realGetAll = fake.api.storage.getAll;
+      let finishLoading!: () => void;
+      const loading = new Promise<void>((resolve) => (finishLoading = resolve));
+      fake.api.storage.getAll = async () => {
+        await loading;
+        return realGetAll();
+      };
+      const realDetach = fake.api.tokens.detach;
+      let finishDetach!: () => void;
+      const detaching = new Promise<void>((resolve) => (finishDetach = resolve));
+      fake.api.tokens.detach = async (...args) => {
+        await detaching;
+        return realDetach(...args);
+      };
+      stops.push(attach.start(fake.api));
+      const at = (tokenId: string) => ({ sceneId: 'scene', tokenId });
+      fake.addToken(at('cart'), { x: 400, y: 0 });
+      fake.addToken(at('rider'), { x: 150, y: 0, carriedBy: { tokenId: 'horse' } });
+      fake.emit('token:selected', 'scene', ['rider']);
+      const attaching = fake.menu.get('attach')!.onSelect(at('cart'));
+      await flushPromises();
+      finishLoading();
+      await flushPromises();
+      finishDetach();
+      await attaching;
+      await flushPromises();
+      expect([...fake.stored.keys()]).toEqual(['attached:scene/rider']);
+    });
+
+    it('служебные записи о старых связях не копятся', async () => {
+      const fake = await linked();
+      const labels: string[] = [];
+      const realSet = fake.api.moduleData.set;
+      fake.api.moduleData.set = (target, key, value) => {
+        if (key.startsWith('attached-retired-')) labels.push(key);
+        return realSet(target, key, value);
+      };
+      const target = { kind: 'token', id: 'rider', sceneId: 'scene' } as const;
+      for (let round = 0; round < 10; round += 1) {
+        const { revision } = fake.api.moduleData.get(target, 'attached') as { revision: string };
+        // Такую метку при посадке ставит клиент владельца.
+        await fake.api.moduleData.set(target, `attached-retired-${revision}`, true);
+        fake.moveToken('rider', { x: 150, y: 0, carriedBy: { tokenId: 'cart' } });
+        await flushPromises();
+        fake.moveToken('rider', { x: 150, y: 0, carriedBy: null });
+        await fake.menu.get('attach')!.onSelect(fake.context('horse'));
+        await flushPromises();
+      }
+      expect([...fake.stored.keys()]).toEqual(['attached:scene/rider']);
+      expect(labels).toHaveLength(10);
+      expect(labels.filter((key) => fake.api.moduleData.get(target, key) != null)).toEqual([]);
+      await fake.walk('horse', 300);
+      expect(fake.where('rider')).toEqual([350, 0]);
+    });
+
     it('сверяет посадку, когда прикрепления прочитались со второго раза', async () => {
       vi.useFakeTimers();
       vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -92,6 +92,7 @@ function finishRenaming(boss: Boss): void {
         v-model="draft"
         class="qol-input"
         aria-label="Имя босса для игроков"
+        aria-describedby="qol-boss-rename-hint"
         :maxlength="NAME_LIMIT"
         @keydown.stop
         @keydown.enter.prevent="finishRenaming(boss)"
@@ -132,6 +133,13 @@ function finishRenaming(boss: Boss): void {
       </template>
       <span v-else class="qol-boss__name qol-boss__text">{{ boss.name || 'Босс' }}</span>
     </header>
+    <p
+      v-if="isGM() && editedId === boss.target.id"
+      id="qol-boss-rename-hint"
+      class="qol-boss__hint"
+    >
+      Enter — показать игрокам, Esc — отменить
+    </p>
 
     <p v-if="!boss.reading?.resource && isGM()" class="qol-boss__hint">
       Здоровья не видно: оно скрыто в настройках токена, токен на другом этаже или система его не

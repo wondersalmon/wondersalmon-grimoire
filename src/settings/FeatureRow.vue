@@ -151,7 +151,7 @@ const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
   border-top-width: 0;
 }
 
-.qol-settings h3 + .qol-feature {
+.qol-settings .qol-group__head + .qol-feature {
   border-top-width: 1px;
   border-radius: 8px 8px 0 0;
 }
@@ -160,7 +160,7 @@ const hintParts = computed(() => props.entry.hint.split(/(\/\p{L}+)/u));
   border-radius: 0 0 8px 8px;
 }
 
-.qol-settings h3 + .qol-feature:last-child {
+.qol-settings .qol-group__head + .qol-feature:last-child {
   border-radius: 8px;
 }
 

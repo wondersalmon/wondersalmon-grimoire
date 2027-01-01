@@ -75,27 +75,42 @@ export const addSelected: Feature = {
       const listEntities = (tokens: readonly SceneToken[]): string[] =>
         tokens.flatMap(({ actorId }) => actorId ?? []);
 
-      function addOrStart(entityIds: string[]): void {
-        if (entityIds.length === 0) {
+      function addOrStart(tokens: readonly SceneToken[]): void {
+        if (tokens.length === 0) {
           api.notifications.info('Сначала выделите токены');
           return;
+        }
+        const entityIds = listEntities(tokens);
+        if (entityIds.length === 0) {
+          api.notifications.info(
+            'Некого добавить в бой',
+            'У этих токенов нет персонажа или существа',
+          );
+          return;
+        }
+        const skipped = tokens.length - entityIds.length;
+        if (skipped > 0) {
+          api.notifications.info(
+            'Не всех можно добавить в бой',
+            `Токенов без персонажа или существа: ${skipped}`,
+          );
         }
         entityIds.forEach((id) => queued.add(id));
         void addQueued();
       }
 
       /** Меню знает только токен под мышью. Токен вне выделения добавляем один. */
-      function listClicked(tokenId: string): string[] {
+      function listClicked(tokenId: string): SceneToken[] {
         const selected = selection.getTokens();
-        if (selected.some(({ id }) => id === tokenId)) return listEntities(selected);
+        if (selected.some(({ id }) => id === tokenId)) return selected;
         const tokens = api.scene.getCurrentScene()?.tokens ?? [];
-        return listEntities(tokens.filter(({ id }) => id === tokenId));
+        return tokens.filter(({ id }) => id === tokenId);
       }
 
       api.keybindings.register({
         key: KEY,
         label: 'Добавить выделенные токены в бой',
-        handler: () => addOrStart(listEntities(selection.getTokens())),
+        handler: () => addOrStart(selection.getTokens()),
       });
       onStop(() => api.keybindings.unregister(KEY));
 
@@ -106,7 +121,7 @@ export const addSelected: Feature = {
         label: 'Добавить в бой',
         icon: 'tabler:swords',
         gmOnly: true,
-        isVisible: ({ tokenId }) => findNewcomers(listClicked(tokenId)).length > 0,
+        isVisible: ({ tokenId }) => findNewcomers(listEntities(listClicked(tokenId))).length > 0,
         onSelect: ({ tokenId }) => addOrStart(listClicked(tokenId)),
       });
       onStop(() => api.contextMenu.unregister(MENU_ITEM));

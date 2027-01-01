@@ -44,7 +44,7 @@ export const title: Feature = {
       addCommand(api, onStop, {
         name: COMMAND,
         aliases: ['title'],
-        description: 'Текст: крупная надпись поверх сцены у всех',
+        description: 'Текст. Крупная надпись у тех, кто выбран в поле «Кому»',
         syntax: {
           missing: (text) => (text ? '' : 'Текст надписи'),
           example: '/титр Три дня спустя',

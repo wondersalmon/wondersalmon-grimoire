@@ -26,6 +26,7 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  sessionStorage.clear();
 });
 
 const ACTIVE: Encounter = {
@@ -149,8 +150,9 @@ describe('отряд монстров', () => {
   });
 
   it('щелчок ставит копии с номерами и своими хитами, потом зовёт в бой', async () => {
-    const { open, click, bar, copies, called, calls, setEncounter, tools } = setup();
+    const { open, press, click, bar, copies, called, calls, setEncounter, tools } = setup();
     await open();
+    await press('В бой');
     expect(calls).toContainEqual(['canvas.activateTool', 'squad']);
     expect(bar()!.textContent).toContain('хиты 3к6 каждому');
     await click();
@@ -187,7 +189,6 @@ describe('отряд монстров', () => {
     await open();
     await press('Меньше');
     await press('Скрыть');
-    await press('В бой');
     expect(bar()!.querySelector('input')!.value).toBe('4');
     await click();
     expect(copies().map(({ hidden }) => hidden)).toEqual([true, true, true, true]);
@@ -213,9 +214,8 @@ describe('отряд монстров', () => {
     ['12', 12],
     ['25', 20],
   ])('число %s с клавиатуры действует и без Enter', async (typed, count) => {
-    const { open, press, click, bar, copies } = setup();
+    const { open, click, bar, copies } = setup();
     await open();
-    await press('В бой');
     const input = bar()!.querySelector('input')!;
     // Цифры приходят по одной.
     for (const value of [typed.slice(0, 1), typed]) {
@@ -226,11 +226,33 @@ describe('отряд монстров', () => {
     expect(copies()).toHaveLength(count);
   });
 
+  it('«В бой» включено само только во время боя, а вне его помнит выбор', async () => {
+    const { open, press, click, bar, called, setEncounter } = setup();
+    const isFighting = () =>
+      [...bar()!.querySelectorAll('[aria-pressed]')].at(-1)!.getAttribute('aria-pressed');
+    await open();
+    expect(isFighting()).toBe('false');
+    await press('Меньше');
+    await click();
+    expect(called('combat.start')).toEqual([]);
+
+    setEncounter(ACTIVE);
+    await open();
+    expect([isFighting(), bar()!.querySelector('input')!.value]).toEqual(['true', '4']);
+    await click();
+    setEncounter(null);
+    await open();
+    expect(isFighting()).toBe('false');
+    await press('В бой');
+    await click();
+    await open();
+    expect(isFighting()).toBe('true');
+  });
+
   it('второй отряд не встаёт на место первого и продолжает номера', async () => {
-    const { open, press, click, copies, called } = setup();
+    const { open, click, copies, called } = setup();
     for (let index = 0; index < 2; index += 1) {
       await open();
-      await press('В бой');
       await click();
     }
     expect(new Set(copies().map(({ x, y }) => `${x}/${y}`)).size).toBe(10);
@@ -294,20 +316,22 @@ describe('отряд монстров', () => {
 
     it('если бой не начать, говорит об этом и не оставляет подписок', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      const { api, open, click, hooks, notices } = setup();
+      const { api, open, press, click, hooks, notices } = setup();
       const before = hooks.size;
       api.combat.start = () => {
         throw new Error('Нет прав');
       };
       await open();
+      await press('В бой');
       await click();
       expect(notices.join()).toContain('Отряд на карте, но в бой не попал');
       expect(hooks.size).toBe(before);
     });
 
     it('выключенная функция боя уже не дожидается', async () => {
-      const { open, click, called, hooks, setEncounter } = setup();
+      const { open, press, click, called, hooks, setEncounter } = setup();
       await open();
+      await press('В бой');
       await click();
       stop();
       await flushPromises();
@@ -335,10 +359,9 @@ describe('отряд монстров', () => {
   });
 
   it('без формулы оставляет хиты из листа, крупных ставит по центру их места', async () => {
-    const { open, press, click, bar, copies } = setup();
+    const { open, click, bar, copies } = setup();
     await open('ogre');
     expect(bar()!.textContent).toContain('хиты 59: в листе нет формулы');
-    await press('В бой');
     await click();
     // Образец в списке может быть ранен, а копии встают здоровыми.
     expect(copies()[0]!.resourceOverride).toBe(59);
@@ -346,9 +369,8 @@ describe('отряд монстров', () => {
   });
 
   it('работает и без стора приложения, только без имён', async () => {
-    const { open, press, click, copies, called } = setup({ creatures: null });
+    const { open, click, copies, called } = setup({ creatures: null });
     await open();
-    await press('В бой');
     await click();
     expect(copies()).toHaveLength(5);
     expect(called('creatures.update')).toEqual([]);

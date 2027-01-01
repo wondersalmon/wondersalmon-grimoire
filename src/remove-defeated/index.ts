@@ -5,7 +5,7 @@ import { type Choices, watchChoice } from '../shared/look';
 import { reportFailure } from '../shared/report';
 import { listen, withCleanups } from '../shared/scope';
 import { addToToolbar } from '../shared/toolbar';
-import type { Encounter } from '../shared/vttg';
+import type { CombatEntry, Encounter } from '../shared/vttg';
 import ToolbarButton from '../shared/ToolbarButton.vue';
 import { createDefeatedTracker } from '../shared/defeated';
 import { hasOwner, listFighters } from '../shared/turnOrder';
@@ -17,6 +17,11 @@ const SKULL = [
 
 /** Настройка «что убирать»: убирать ли токены и со сцены. Удалённые токены не вернуть, поэтому не сразу. */
 export const REMOVE_FROM: Choices<boolean> = { combat: false, scene: true };
+
+/** Столько миллисекунд ждём второго нажатия. */
+export const CONFIRM_TIME = 6000;
+/** Раньше это двойной щелчок: предупреждение ещё не прочли. */
+export const DOUBLE_CLICK = 500;
 
 /**
  * «Уборка выбывших», кнопка мастера: убирает их из боя и, если так выбрано, токены со
@@ -49,12 +54,42 @@ export const removeDefeated: Feature = {
         api.notifications.info('Убирать из боя некого', reason);
       }
 
+      /** Кого предупредили, что удалим со сцены. `null` — ещё никого. */
+      const warned = shallowRef<string | null>(null);
+      let warnedAt = 0;
+      let warnTimer: ReturnType<typeof setTimeout> | undefined;
+      const calmDown = () => {
+        clearTimeout(warnTimer);
+        warned.value = null;
+      };
+      onStop(calmDown);
+      const describe = (entries: readonly CombatEntry[]) =>
+        JSON.stringify(entries.map(({ actorId }) => actorId).sort());
+
+      /** Удалённые токены не вернуть, поэтому просим нажать ещё раз. */
+      function isConfirmed(entries: readonly CombatEntry[]): boolean {
+        const ids = describe(entries);
+        const isSame = warned.value === ids;
+        if (isSame && Date.now() - warnedAt < DOUBLE_CLICK) return false;
+        calmDown();
+        if (isSame) return true;
+        warned.value = ids;
+        warnedAt = Date.now();
+        warnTimer = setTimeout(calmDown, CONFIRM_TIME);
+        api.notifications.warning(
+          'Нажмите ещё раз, чтобы удалить токены',
+          `Существ: ${entries.length}. Их токены исчезнут со сцены насовсем`,
+        );
+        return false;
+      }
+
       function remove(): void {
         const entries = listDefeated();
         if (entries.length === 0) {
           explain();
           return;
         }
+        if (fromScene.value && !isConfirmed(entries)) return;
         const scene = fromScene.value ? api.scene.getCurrentScene() : null;
         /** Первая ошибка каждого существа. */
         const failures = new Map<string, unknown>();
@@ -83,11 +118,16 @@ export const removeDefeated: Feature = {
       listen(api, onStop, 'combat:ended', () => void (encounter.value = null));
 
       const render = () => {
-        const count = listDefeated().length;
+        const entries = listDefeated();
+        const count = entries.length;
+        const isWarned = fromScene.value && count > 0 && warned.value === describe(entries);
         return h(ToolbarButton, {
-          label: `Убрать выбывших ${getPlace()}: ${count > 0 ? count : 'пока некого'}`,
+          label: isWarned
+            ? `Нажмите ещё раз, чтобы удалить токены: ${count}`
+            : `Убрать выбывших ${getPlace()}: ${count > 0 ? count : 'пока некого'}`,
           paths: SKULL,
           count,
+          isActive: isWarned,
           isMuted: count === 0,
           onPress: remove,
         });

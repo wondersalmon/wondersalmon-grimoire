@@ -12,11 +12,15 @@ const props = defineProps<{
   findPortrait: (userId: string) => string | undefined;
 }>();
 
-const LABELS: Record<Status, string> = { waiting: 'ждём', back: 'вернулся', away: 'отошёл' };
+const LABELS: Record<Status, string> = {
+  waiting: 'нет ответа',
+  back: 'на месте',
+  away: 'перерыв',
+};
 const NEXT: Record<Status, Status> = { waiting: 'back', back: 'away', away: 'back' };
 const ANSWERS = [
-  { status: 'away', label: 'Отошёл' },
-  { status: 'back', label: 'Вернулся' },
+  { status: 'away', label: 'Отхожу' },
+  { status: 'back', label: 'Я здесь' },
 ] as const;
 /** Отметка не только цветом: его различают не все. */
 const MARKS = { waiting: 'dots', back: 'check', away: 'clock' } as const;
@@ -28,8 +32,16 @@ const now = ref(Date.now());
 const broken = reactive(new Set<string>());
 
 const state = computed(() => props.room.current.value);
+/** Свою отметку показываем сразу, не дожидаясь мастера. */
+const people = computed(() => {
+  const status = props.room.pending.value;
+  const known = state.value?.people ?? [];
+  return status
+    ? known.map((it) => (it.userId === props.room.userId ? { ...it, status } : it))
+    : known;
+});
 const players = computed(() =>
-  (state.value?.people ?? [])
+  people.value
     .filter((it) => !(props.room.isGM && it.userId === props.room.userId))
     .map((person) => {
       const path = props.findPortrait(person.userId) ?? person.avatar;
@@ -38,7 +50,9 @@ const players = computed(() =>
     }),
 );
 const mine = computed(
-  () => state.value?.people.find(({ userId }) => userId === props.room.userId)?.status,
+  () =>
+    props.room.pending.value ??
+    people.value.find(({ userId }) => userId === props.room.userId)?.status,
 );
 const isEveryoneBack = computed(
   () => players.value.length > 0 && players.value.every(({ person }) => person.status === 'back'),
@@ -101,7 +115,7 @@ function toggle(person: Person): void {
       aria-label="Перерыв"
     >
       <header class="qol-break__head">
-        <strong>{{ isEveryoneBack ? 'Все вернулись!' : 'Перерыв' }}</strong>
+        <strong>{{ isEveryoneBack ? 'Все на месте!' : 'Перерыв' }}</strong>
         <span class="qol-muted">с {{ startedAt }}</span>
         <span v-if="countdown" class="qol-break__countdown" role="timer">
           {{ countdown === '0:00' ? 'время вышло' : countdown }}
@@ -168,7 +182,7 @@ function toggle(person: Person): void {
             class="qol-button"
             @click="room.setCountdown(null)"
           >
-            убрать
+            Без отсчёта
           </button>
         </template>
         <template v-else>

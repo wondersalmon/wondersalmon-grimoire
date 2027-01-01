@@ -114,6 +114,11 @@ describe('окно «Гримуар мастера»', () => {
     const { toggle, refuse, counts, settings } = await open({ poll: false });
     const isShown = (label: string) => form.find(`input[aria-label="${label}"]`).exists();
     const group = toggle('Подраздел «Всем за столом»');
+    // Щелчок по названию подраздел не выключает.
+    form.get<HTMLElement>('.qol-group__title').element.click();
+    await flushPromises();
+    expect(group.element.checked).toBe(true);
+    expect(group.element.closest('label')).toBeNull();
     await group.setValue(false);
     await flushPromises();
     expect(settings).toMatchObject({ 'group-everyone': false, title: true, poll: false });

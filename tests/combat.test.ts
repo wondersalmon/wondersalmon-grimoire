@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount } from '@vue/test-utils';
+import { type DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { addSelected } from '../src/add-selected';
-import { removeDefeated } from '../src/remove-defeated';
+import { CONFIRM_TIME, DOUBLE_CLICK, removeDefeated } from '../src/remove-defeated';
 import { joinCombat } from '../src/squad/combat';
 import { turnOrigin } from '../src/turn-origin';
 import {
@@ -646,6 +646,19 @@ describe('выделенных в бой', () => {
     expect(notices).toEqual(['Сначала выделите токены']);
   });
 
+  it('говорит о токенах без персонажа и существа', () => {
+    const { addToken, emit, press, calls, notices } = setup();
+    addToken({ sceneId: 'scene', tokenId: 'barrel' }, { x: 0, y: 0 });
+    emit('token:selected', 'scene', ['barrel']);
+    press();
+    expect(calls).toEqual([]);
+    expect(notices.at(-1)).toContain('У этих токенов нет персонажа или существа');
+    emit('token:selected', 'scene', ['barrel', 'token-hero']);
+    press();
+    expect(notices.at(-1)).toContain('Токенов без персонажа или существа: 1');
+    expect(calls).toEqual([['combat.start']]);
+  });
+
   it('показывает причину отказа', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { api, select, press, notices } = setup();
@@ -704,11 +717,18 @@ describe('выбывшие', () => {
     for (const id of ['hero', 'ogre', 'rat']) fake.addToken(...place(id));
     const probe = (id: string, current: number) =>
       mount(fake.displays.get('defeated-health')!, { props: health(id, current) as object });
-    return { ...fake, probe };
+    /** Второе нажатие после того, как предупреждение прочли. */
+    const confirm = async (button: Pick<DOMWrapper<Element>, 'trigger'>) => {
+      const now = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now + DOUBLE_CLICK);
+      await button.trigger('click');
+      clock.mockRestore();
+    };
+    return { ...fake, probe, confirm };
   }
 
   it('кнопка убирает выбывших существ, но не персонажей игроков', async () => {
-    const { setEncounter, probe, slots, calls, notices, change } = await setup();
+    const { setEncounter, probe, slots, calls, notices, change, confirm } = await setup();
     expect(slots.has('toolbar:buttons')).toBe(false);
     setEncounter(encounter(0));
     await nextTick();
@@ -730,10 +750,41 @@ describe('выбывшие', () => {
     expect(button.attributes('aria-label')).toBe('Убрать выбывших из боя и со сцены: 1');
     expect(button.text()).toBe('1');
     await button.trigger('click');
+    expect(calls).toEqual([]);
+    expect(notices.at(-1)).toContain('Нажмите ещё раз');
+    expect(button.attributes('aria-label')).toBe('Нажмите ещё раз, чтобы удалить токены: 1');
+    // Двойной щелчок подтверждением не считается.
+    await button.trigger('click');
+    expect(calls).toEqual([]);
+    await confirm(button);
     expect(calls).toEqual([
       ['combat.remove', 'ogre'],
       ['tokens.remove', 'scene', 'token-ogre'],
     ]);
+  });
+
+  it('второе нажатие не считается, если прошло время или выбыл кто-то ещё', async () => {
+    vi.useFakeTimers();
+    try {
+      const { setEncounter, probe, slots, calls, change } = await setup();
+      setEncounter(encounter(0));
+      change('remove-defeated-from', 'scene');
+      probe('ogre', 0);
+      await nextTick();
+      const button = mount(slots.get('toolbar:buttons')!).get('button');
+      await button.trigger('click');
+      await vi.advanceTimersByTimeAsync(CONFIRM_TIME);
+      await button.trigger('click');
+      probe('rat', 0);
+      await nextTick();
+      await button.trigger('click');
+      expect(calls).toEqual([]);
+      await vi.advanceTimersByTimeAsync(DOUBLE_CLICK);
+      await button.trigger('click');
+      expect(calls.filter(([name]) => name === 'tokens.remove')).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('участника с двумя ходами считает и убирает один раз', async () => {
@@ -763,7 +814,7 @@ describe('выбывшие', () => {
     ['токена', 'tokens', 'token-ogre'],
   ] as const)('отказ у одного %s не мешает остальным', async (_, owner, refused) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { api, setEncounter, probe, slots, calls, notices, change } = await setup();
+    const { api, setEncounter, probe, slots, calls, notices, change, confirm } = await setup();
     const { remove } = api[owner] as { remove(...args: string[]): void };
     (api[owner] as { remove(...args: string[]): void }).remove = (...args) => {
       if (args.includes(refused)) throw new Error('Нет связи');
@@ -774,7 +825,9 @@ describe('выбывшие', () => {
     probe('ogre', 0);
     probe('rat', 0);
     await nextTick();
-    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    const button = mount(slots.get('toolbar:buttons')!).get('button');
+    await button.trigger('click');
+    await confirm(button);
     expect(calls).toContainEqual(['combat.remove', 'rat']);
     expect(calls).toContainEqual(['tokens.remove', 'scene', 'token-rat']);
     expect(calls).not.toContainEqual(['tokens.remove', 'scene', 'token-ogre']);
@@ -784,7 +837,8 @@ describe('выбывшие', () => {
 
   it('отказ на одном токене не оставляет другие токены того же существа', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { api, addToken, setEncounter, probe, slots, calls, notices, change } = await setup();
+    const { api, addToken, setEncounter, probe, slots, calls, notices, change, confirm } =
+      await setup();
     addToken({ sceneId: 'scene', tokenId: 'twin' }, { x: 0, y: 0, actorId: 'ogre' });
     const { remove } = api.tokens;
     api.tokens.remove = (sceneId, tokenId) => {
@@ -795,7 +849,9 @@ describe('выбывшие', () => {
     change('remove-defeated-from', 'scene');
     probe('ogre', 0);
     await nextTick();
-    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    const button = mount(slots.get('toolbar:buttons')!).get('button');
+    await button.trigger('click');
+    await confirm(button);
     expect(calls).toContainEqual(['tokens.remove', 'scene', 'twin']);
     expect(notices.at(-1)).toBe('Не удалось убрать: 1 из 1: Нет связи');
     vi.restoreAllMocks();
