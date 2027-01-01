@@ -286,14 +286,16 @@ describe('путь за ход', () => {
     fake.setEncounter(encounter(0));
     fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
     const outline = visible()[0]!;
-    expect(outline.polygons).toHaveLength(1);
+    // Линия и тёмная подложка под ней.
+    expect(outline.polygons).toHaveLength(2);
 
     fake.removeToken('token-ogre');
     fake.emit('token:deleted', 'scene', 'token-ogre');
     expect(outline.polygons).toHaveLength(0);
 
     fake.addToken(...place('ogre', 100));
-    expect(outline.polygons).toHaveLength(1);
+    // Линия и тёмная подложка под ней.
+    expect(outline.polygons).toHaveLength(2);
   });
 
   it('пропадает с концом боя', () => {
@@ -325,7 +327,8 @@ describe('путь за ход', () => {
       vi.advanceTimersByTime(50);
       fake.emit('token:floor-changed', 'scene', 'token-ogre', floorId);
     };
-    const lines = () => layer.visible()[0]!.polygons.length;
+    // Под каждой линией лежит тёмная подложка.
+    const lines = () => layer.visible()[0]!.polygons.length / 2;
 
     fake.setEncounter(encounter(0));
     move(525, 'attic');
@@ -341,6 +344,34 @@ describe('путь за ход', () => {
     fake.emit('token:floor-changed', 'scene', 'token-ogre', 'attic');
     expect(lines()).toBe(1);
     vi.useRealTimers();
+  });
+
+  it('на квадратной сетке у каждой клетки подложка и рамка, но только на своём этаже', () => {
+    const fake = createApi();
+    stop = turnOrigin.start(fake.api);
+    fake.addToken(...place('ogre'));
+    const settings = { shape: 'square', cellSize: 50, scale: 5, units: 'ft' };
+    const outline = fake.openFloor('turn-origin', 'base', settings).visible()[0]!;
+    fake.setEncounter(encounter(0));
+    fake.api.tokens.move('scene', 'token-ogre', { x: 125, y: 25 });
+    const cells = outline.polygons.length;
+    expect(cells).toBeGreaterThan(1);
+    // Рамка у каждой клетки и ещё одна — у места начала хода.
+    expect(outline.rects).toHaveLength(cells + 1);
+    expect(outline.strokes).toBe(cells + 1);
+    expect(outline.colors.filter((it) => it === 0x14161c)).toHaveLength(cells);
+    fake.viewFloor('attic');
+    expect([outline.polygons, outline.rects]).toEqual([[], []]);
+  });
+
+  it('без сетки место начала хода с подложкой, на чужом этаже его нет', () => {
+    const { setEncounter, walk, viewFloor, openFloor } = setup();
+    const outline = openFloor('turn-origin').visible()[0]!;
+    setEncounter(encounter(0));
+    walk('ogre', 100);
+    expect(outline.rects).toHaveLength(2);
+    viewFloor('attic');
+    expect(outline.rects).toEqual([]);
   });
 
   it('подписывает пройденное там, где токен стоит сейчас', () => {

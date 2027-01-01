@@ -84,7 +84,12 @@ export class FakeGraphics implements PixiGraphics {
     this.colors.push(color);
     return this;
   }
-  roundRect = () => this;
+  /** Скруглённые прямоугольники: левый верхний угол. */
+  rects: Point[] = [];
+  roundRect(x: number, y: number) {
+    this.rects.push({ x, y });
+    return this;
+  }
   stroke({ alpha = 1, color, width }: { alpha?: number; color?: number | string; width?: number }) {
     this.strokeLook = { color, width };
     this.strokes += 1;
@@ -96,6 +101,8 @@ export class FakeGraphics implements PixiGraphics {
     if (this.destroyed) throw new TypeError("Cannot read properties of null (reading 'clear')");
     this.strokes = 0;
     this.polygons = [];
+    this.rects = [];
+    this.colors = [];
     return this;
   }
   destroy() {

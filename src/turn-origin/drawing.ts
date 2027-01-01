@@ -9,6 +9,10 @@ import { describePath, readSpeed, tracePath } from './path';
 import type { Route } from './route';
 
 const COLOR = 0xff8a70;
+/** Тёмная подложка: без неё зелёный путь теряется на траве, а красный — на кирпиче. */
+const BACKING = { color: 0x14161c, alpha: 0.45 };
+/** Рамка клетки: отступ от края и толщина, доли клетки. */
+const FRAME = { inset: 0.07, width: 0.04 };
 /** Подпись: доля клетки и отступ над токеном в пикселях. */
 const LABEL = { size: 0.32, gap: 8 };
 
@@ -38,21 +42,34 @@ function drawPath(
     const speed = readSpeed(entity, grid);
     for (const { x, y, color } of tracePath(places, size, speed, grid, floorId)) {
       const corners = [x, y, x + cellSize, y, x + cellSize, y + cellSize, x, y + cellSize];
+      const inset = cellSize * FRAME.inset;
+      const side = cellSize - inset * 2;
+      outline.poly(corners).fill(BACKING);
       outline
-        .poly(corners)
-        .fill({ color: color ?? COLOR, alpha: 0.13 })
-        .stroke({ color: color ?? COLOR, width: 1, alpha: 0.35 });
+        .roundRect(x + inset, y + inset, side, side, cellSize * 0.1)
+        .fill({ color: color ?? COLOR, alpha: 0.25 })
+        .stroke({ color: color ?? COLOR, width: Math.max(2, cellSize * FRAME.width), alpha: 0.9 });
     }
     return;
   }
+  const { start } = route;
+  if (start.floorId === floorId)
+    outline.roundRect(start.x, start.y, size, size, size / 6).fill(BACKING);
   const middle = size / 2;
-  places.slice(1).forEach((to, index) => {
+  const parts = places.slice(1).flatMap((to, index) => {
     const from = places[index]!;
-    if (from.floorId !== floorId || to.floorId !== floorId) return;
-    const ends = [from, to].flatMap(({ x, y }) => [x + middle, y + middle]);
-    outline.poly(ends, false).stroke({ color: COLOR, width: 3, alpha: 0.7 });
-    outline.circle(to.x + middle, to.y + middle, 5).fill({ color: COLOR, alpha: 0.9 });
+    if (from.floorId !== floorId || to.floorId !== floorId) return [];
+    return [[from, to].flatMap(({ x, y }) => [x + middle, y + middle])];
   });
+  const draw = (width: number, radius: number, color: { color: number; alpha: number }) => {
+    for (const ends of parts) {
+      outline.poly(ends, false).stroke({ ...color, width });
+      outline.circle(ends[2]!, ends[3]!, radius).fill(color);
+    }
+  };
+  // Сначала вся подложка: иначе она легла бы на конец прошлого отрезка.
+  draw(9, 8, BACKING);
+  draw(4, 5, { color: COLOR, alpha: 0.95 });
 }
 
 /** Контур на месте начала хода и путь от него. `null` — рисовать нечего. */
@@ -71,8 +88,8 @@ export function drawOutline(
   const { size } = trail;
   outline
     .roundRect(x + 3, y + 3, size - 6, size - 6, size / 6)
-    .fill({ color: COLOR, alpha: 0.12 })
-    .stroke({ color: COLOR, width: 3, alpha: 0.8 });
+    .fill({ color: COLOR, alpha: 0.2 })
+    .stroke({ color: COLOR, width: 3, alpha: 0.95 });
 }
 
 export function createLabel({ pixi }: CanvasLayerContext): PixiText {

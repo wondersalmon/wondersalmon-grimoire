@@ -41,10 +41,13 @@ const selected = computed(() => props.languages.find(({ id }) => id === props.se
 const isLong = computed(() => props.languages.length > LONG_LIST);
 const needle = computed(() => query.value.trim().toLowerCase());
 
+/** Ищем и по внутреннему имени: в D&D 5e «Гигантский» подписан «Великаний». */
+const namesOf = ({ label, id }: SystemLanguage) => `${label}\n${id}`.toLowerCase();
+
 const groups = computed(() => {
   const { languages, recentIds } = props;
   if (needle.value) {
-    const found = languages.filter(({ label }) => label.toLowerCase().includes(needle.value));
+    const found = languages.filter((it) => namesOf(it).includes(needle.value));
     return [{ title: '', languages: found }];
   }
   if (!isLong.value) return [{ title: '', languages }];

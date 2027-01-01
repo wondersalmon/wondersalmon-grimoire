@@ -1,6 +1,6 @@
 // Снимки для README и документации. Как запускать — в README.md этой папки.
 import { setTimeout as delay } from 'node:timers/promises';
-import { addArt } from './art.mjs';
+import { addMap } from './art.mjs';
 import { count, listCopies, pickFromList, setPaused } from './stage.mjs';
 
 export const timeout = 280;
@@ -19,7 +19,7 @@ const body = (current, max, more = {}) => ({
 const FRAME = { frameUrl: 'assets/token-frames/0.png', disposition: 'hostile' };
 const SIZE = [1440, 810];
 
-export default async function shoot({ gm, player, fixture, eventually }) {
+export default async function shoot({ gm, player, users, fixture, eventually }) {
   const before = await gm.state();
   if (before.combat?.isActive) throw new Error('В мире уже идёт бой. Закончите его сами');
   const { user } = await player.state();
@@ -35,38 +35,33 @@ export default async function shoot({ gm, player, fixture, eventually }) {
     made.push([kind, id]);
     return id;
   };
-  const art = {};
-  for (const kind of ['elf', 'knight', 'mage', 'goblin', 'troll'])
-    art[kind] = await addArt(gm, kind);
-  const map = await addArt(gm, 'map', MAP);
+  const map = await addMap(gm, MAP);
 
   try {
-    const hero = (name, kind, hitPoints) =>
+    const hero = (name, hitPoints) =>
       add('actors', {
         name,
-        avatar: art[kind],
-        token: { imageUrl: art[kind], showName: false },
+        token: { showName: false },
         ownerIds: [user.id],
         system: body(hitPoints, hitPoints, {
           type: undefined,
           movement: { walk: 30, units: 'ft' },
         }),
       });
-    const lyra = await hero('Лира', 'elf', 24);
-    const thorn = await hero('Торн', 'knight', 38);
-    const miren = await hero('Мирен', 'mage', 20);
-    const foe = (name, kind, hitPoints, system = {}, scale = 1) =>
+    const lyra = await hero('Лира', 24);
+    const thorn = await hero('Торн', 38);
+    const miren = await hero('Мирен', 20);
+    const foe = (name, hitPoints, system = {}, scale = 1) =>
       add('creatures', {
         name,
-        avatar: art[kind],
-        token: { ...FRAME, imageUrl: art[kind], scale },
+        token: { ...FRAME, scale },
         system: body(hitPoints, hitPoints, system),
       });
-    const goblin = await foe('Гоблин', 'goblin', 7, {
+    const goblin = await foe('Гоблин', 7, {
       hitPoints: { current: 7, max: 7, temp: 0, formula: '2к6' },
     });
     const giant = { size: 'large', type: 'giant', languages: ['Гигантский'] };
-    const troll = await foe('Мостовой тролль', 'troll', 84, giant, 2);
+    const troll = await foe('Мостовой тролль', 84, giant, 2);
     const { sceneId, tokens } = await fixture({
       scene: 'Снимки',
       ...MAP,
@@ -160,7 +155,14 @@ export default async function shoot({ gm, player, fixture, eventually }) {
     await gm.press('Объявить перерыв');
     await seen('перерыв', player, '.qol-break');
     await player.press('Отхожу');
+    // Остальные игроки, если их впустили: двое на месте, один молчит.
+    for (const name of ['second', 'third']) {
+      if (!users[name]) continue;
+      await seen(`перерыв, ${name}`, users[name], '.qol-break');
+      await users[name].press('Я здесь');
+    }
     await delay(5500);
+    if (users.fourth) await shot(users.fourth, 'pause');
     await shot(gm, 'break');
     await gm.ui('press', '--id', 'grimoire-break-end');
     await delay(1500);
@@ -168,13 +170,14 @@ export default async function shoot({ gm, player, fixture, eventually }) {
     // Языки. Прежние сообщения должны погаснуть.
     await delay(9000);
     await gm.select(boss.tokenId);
-    await gm.say('/язык гигантский');
+    await gm.press('На каком языке говорить');
+    await gm.press('Великаний');
     await delay(500);
     await gm.say('Десять золотых, или искупаетесь!');
     await delay(1500);
     await shot(gm, 'tongue-gm');
     await shot(player, 'tongue-player');
-    await gm.say('/язык');
+    await gm.press('Вернуться к обычной речи');
     // Панель выделенного токена закрыла бы плашку отряда.
     await gm.eval('document.activeElement?.blur()');
     await gm.key('Escape');

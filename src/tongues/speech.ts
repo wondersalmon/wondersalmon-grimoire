@@ -3,8 +3,7 @@ import { h, shallowRef } from 'vue';
 import { isFeatureEnabled } from '../shared/featureRunner';
 import { attempt } from '../shared/report';
 import { listen, withCleanups } from '../shared/scope';
-import type { ModuleApi, OutgoingMessage, SystemLanguage } from '../shared/vttg';
-import { addCommand } from '../chat-hint/commands';
+import type { ModuleApi, OutgoingMessage } from '../shared/vttg';
 import { RESTORE_DELAY, restoreDraft, toPlainText } from './draft';
 import { garble } from './garble';
 import KnownLanguages from './KnownLanguages.vue';
@@ -16,7 +15,6 @@ import '../shared/overlay.css';
 import './tongueMark.css';
 
 const SLOT = 'chat:composer-actions';
-const COMMAND = 'язык';
 const MENU_ITEM = 'languages';
 const NO_LANGUAGES = 'Языков не знает';
 const UNKNOWN_LANGUAGE = 'Тот, за кого вы говорите, не знает выбранный язык';
@@ -188,35 +186,6 @@ export const startTongues = (api: ModuleApi): (() => void) =>
       },
     });
     onStop(() => api.extensions.unregister(SLOT));
-
-    addCommand(api, onStop, {
-      name: COMMAND,
-      aliases: ['lang'],
-      description: 'Название языка. Без него — обычная речь',
-      syntax: {
-        missing: (text) => (text ? '' : 'Название языка'),
-        example: '/язык эльфийский',
-      },
-      run({ argumentsText }) {
-        const query = argumentsText.trim().toLowerCase();
-        if (!query) {
-          select(null);
-          return undefined;
-        }
-        update();
-        const { languages } = spoken.value;
-        const labelOf = ({ label }: SystemLanguage) => label.toLowerCase();
-        const language =
-          languages.find((it) => labelOf(it) === query) ??
-          languages.find((it) => labelOf(it).startsWith(query));
-        if (!language) {
-          const known = languages.map(({ label }) => label).join(', ');
-          return known ? `Можно говорить на языках: ${known}` : (describeEmpty() ?? NO_LANGUAGES);
-        }
-        select(language.id);
-        return undefined;
-      },
-    });
 
     let modalId: string | null = null;
     onStop(() => {

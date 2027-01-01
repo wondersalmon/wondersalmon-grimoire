@@ -28,6 +28,19 @@ const typed = (content: string, more: Partial<OutgoingMessage> = {}): OutgoingMe
   ...more,
 });
 
+/** Выбирает язык, как кнопка у поля чата. Возвращает, что видно вместо него, если его нет. */
+function pickLanguage({ slots }: Pick<ReturnType<typeof createApi>, 'slots'>, name: string) {
+  const { render } = slots.get('chat:composer-actions') as {
+    render: (props: object) => { props: InstanceType<typeof LanguagePicker>['$props'] };
+  };
+  render({}).props.onOpen();
+  const { languages, hint, onPick } = render({}).props;
+  const found = languages.find(({ label }) => label.toLowerCase().startsWith(name.toLowerCase()));
+  if (name && !found) return hint ?? languages.map(({ label }) => label).join(', ');
+  onPick(name ? found!.id : null);
+  return undefined;
+}
+
 function setup({ isGM = false, settings = {} as Record<string, SettingValue>, own = false } = {}) {
   const fake = createApi(settings, { isGM });
   if (!own) {
@@ -40,7 +53,7 @@ function setup({ isGM = false, settings = {} as Record<string, SettingValue>, ow
     { id: 'goblin', name: 'Гоблин', entityType: 'actor', ownerIds: [] },
   );
   stop = startTongues(fake.api);
-  const speak = (language: string) => fake.commands.get('язык')!.run({ argumentsText: language });
+  const speak = (language: string) => pickLanguage(fake, language);
   const send = (message: OutgoingMessage) => fake.emit('preSend:chat', message)[0];
   return { ...fake, speak, send };
 }
@@ -174,6 +187,14 @@ describe('выбор языка у поля чата', () => {
     picker.unmount();
   });
 
+  it('находит язык и по внутреннему имени', async () => {
+    const { picker, type } = await open(12);
+    await type('id-7');
+    expect(listOptions()).toContain('Язык 7');
+    expect(listOptions()).not.toContain('Язык 8');
+    picker.unmount();
+  });
+
   it('в длинном есть недавние и поиск, Enter берёт первый найденный', async () => {
     const { picker, toggle, press, type, isOpen } = await open(12);
     for (const label of ['Язык 1', 'Язык 2', 'Язык 3', 'Язык 4']) {
@@ -238,6 +259,10 @@ describe('языки', () => {
     expect(sent.restrictedContent!.fallbackContent).not.toMatch(/мельниц|Эльф/i);
   });
 
+  it('команд чата не занимает', () => {
+    expect([...setup().commands.keys()]).toEqual([]);
+  });
+
   it('броски, карточки и сообщения модулей не трогает', () => {
     const { speak, send } = setup();
     speak('Эльфийский');
@@ -247,7 +272,7 @@ describe('языки', () => {
     expect(send(typed('Тайна', { restrictedContent }))).toBeUndefined();
   });
 
-  it('возвращает обычную речь пустой командой', () => {
+  it('возвращает обычную речь', () => {
     const { speak, send } = setup();
     speak('Эльфийский');
     speak('');
@@ -255,7 +280,7 @@ describe('языки', () => {
   });
 
   it('игрок говорит только на языках своих персонажей, мастер — на любых', () => {
-    expect(setup().speak('дварф')).toBe('Можно говорить на языках: Общий, Эльфийский');
+    expect(setup().speak('дварф')).toBe('Общий, Эльфийский');
     stop();
     expect(setup({ isGM: true }).speak('дварф')).toBeUndefined();
   });
@@ -268,7 +293,7 @@ describe('языки', () => {
     expect(send(typed('Тайна', { actingEntityId: 'goblin' }))).toBe(false);
     expect(notices.at(-1)).toContain('Отправите ещё раз — прочитают все');
     expect(send(typed('Привет', { actingEntityId: 'goblin' }))).toBeUndefined();
-    expect(speak('эльф')).toBe('Можно говорить на языках: Дварфийский');
+    expect(speak('эльф')).toBe('Дварфийский');
 
     emit('token:selected', 'scene', []);
     expect(speak('эльф')).toBeUndefined();
@@ -278,7 +303,7 @@ describe('языки', () => {
     const { addToken, emit, speak } = setup({ isGM: true });
     addToken({ sceneId: 'scene', tokenId: 'token' }, { x: 0, y: 0, actorId: 'goblin' });
     emit('token:selected', 'scene', ['token']);
-    expect(speak('эльф')).toBe('Можно говорить на языках: Дварфийский');
+    expect(speak('эльф')).toBe('Дварфийский');
   });
 
   it('если догадка о говорящем не сошлась с сообщением, не отправляет', () => {
@@ -461,7 +486,7 @@ describe('языки', () => {
     player.entities.push({ id: 'hero', name: 'Герой', entityType: 'actor', ownerIds: [USER_ID] });
     stop = startTongues(player.api);
     const whoReads = (label: string) => {
-      player.commands.get('язык')!.run({ argumentsText: label });
+      pickLanguage(player, label);
       const sent = player.emit('preSend:chat', typed('Тайна'))[0] as OutgoingMessage;
       return sent.restrictedContent!.userIds;
     };
