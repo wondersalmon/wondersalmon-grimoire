@@ -298,12 +298,12 @@ describe('голосование', () => {
   };
 
   it('свёрнутый вопрос ждёт плашкой и после перезагрузки, на него можно ответить', async () => {
-    const { publish } = setup();
+    const { publish, view } = setup();
     await publish(foreign());
     await collapse();
     expect(isCollapsed()).toBe(true);
     stop();
-    document.body.innerHTML = '';
+    view.unmount();
     const { press, calls } = setup({ history: [foreign()] });
     expect(isCollapsed()).toBe(true);
     document.querySelector<HTMLButtonElement>('.qol-poll--collapsed')!.click();
