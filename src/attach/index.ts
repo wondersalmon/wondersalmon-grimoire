@@ -1,32 +1,25 @@
 import type { Feature } from '../shared/featureRunner';
-import { isRecord } from '../shared/guards';
 import { createMasterRecords } from '../shared/masterRecords';
 import { attempt, reportFailure } from '../shared/report';
 import { listen, withCleanups } from '../shared/scope';
-import type { Point, SceneToken, TokenMenuContext, TokenTarget } from '../shared/vttg';
+import type { Point, SceneToken, TokenDecorationContext, TokenMenuContext } from '../shared/vttg';
 import { trackSelection } from '../shared/selection';
 import { forgetLanding, getLanding, isTeleported, markTeleport } from '../shared/teleports';
 import { trackTokenSizes } from '../shared/tokenSizes';
+import {
+  DATA_KEY,
+  newRevision,
+  readApproval,
+  readSavedLink,
+  retirementKey,
+  tokenTarget,
+  type Link,
+  type LinkIdentity,
+} from './link';
 import { confirmCarry, reportRefusals } from './outcome';
 import { addSeatItem } from './seat';
 
-const DATA_KEY = 'attached';
-
 const clamp = (value: number, max: number): number => Math.max(0, Math.min(value, max));
-
-/** К какому токену прикреплён и где стоит относительно него. */
-interface Link {
-  carrierId: string;
-  dx: number;
-  dy: number;
-}
-
-function readLink(value: unknown): Link | null {
-  if (!isRecord(value)) return null;
-  const { carrierId, dx, dy } = value;
-  if (typeof carrierId !== 'string' || !Number.isFinite(dx) || !Number.isFinite(dy)) return null;
-  return { carrierId, dx: dx as number, dy: dy as number };
-}
 
 /**
  * Прикреплённые токены едут следом. Того, кто стоит на носителе, возит сам VTTG: всадник
@@ -44,38 +37,54 @@ export const attach: Feature = {
 
       const selection = trackSelection(api);
       onStop(selection.stop);
-      const sizes = trackTokenSizes(api, 'attach-size', {
-        onCreate: ({ sceneId, tokenId }) => dropStale(sceneId, tokenId),
-        onUpdate: ({ sceneId, tokenId }) => dropStale(sceneId, tokenId),
-      });
-      onStop(sizes.stop);
-
-      const toTarget = (sceneId: string, id: string): TokenTarget => ({
-        kind: 'token',
-        id,
-        sceneId,
-      });
+      const changes = new Map<string, Promise<void>>();
+      const toKey = (sceneId: string, tokenId: string) => `${sceneId}/${tokenId}`;
+      const revokedKey = (key: string, link: LinkIdentity) =>
+        `revoked/${key}/${retirementKey(link)}`;
       /**
        * К кому прикрепил мастер. На самом токене лежит то же и место возле носителя, но
        * данные токена меняет и его владелец: переносить по ним одним нельзя.
        */
+      function reconcile() {
+        const scene = api.scene.getCurrentScene();
+        scene?.tokens.forEach(({ id }) => dropStale(scene.id, id));
+      }
+
       const approved = createMasterRecords(api, onStop, {
         prefix: 'attached:',
         title: 'Не удалось прочитать прикрепления',
-        onChange() {
-          const scene = api.scene.getCurrentScene();
-          scene?.tokens.forEach(({ id }) => dropStale(scene.id, id));
-        },
+        onChange: reconcile,
       });
-      void approved.load();
-      const toKey = (sceneId: string, tokenId: string) => `${sceneId}/${tokenId}`;
-      const readSaved = (sceneId: string, tokenId: string) =>
-        readLink(api.moduleData.get(toTarget(sceneId, tokenId), DATA_KEY));
+
+      function change(
+        sceneId: string,
+        tokenId: string,
+        action: () => Promise<void>,
+      ): Promise<void> {
+        const key = toKey(sceneId, tokenId);
+        const previous = changes.get(key) ?? Promise.resolve();
+        const next = previous.then(action, action);
+        changes.set(key, next);
+        const forget = () => {
+          if (changes.get(key) === next) changes.delete(key);
+        };
+        void next.then(forget, forget);
+        return next;
+      }
+
+      function activeApproval(key: string): LinkIdentity | null {
+        const link = readApproval(approved.get(key));
+        return link && approved.get(revokedKey(key, link)) !== true ? link : null;
+      }
+
       function getLink(sceneId: string, tokenId: string): Link | null {
-        const carrierId = approved.get(toKey(sceneId, tokenId));
-        if (carrierId === undefined) return null;
-        const link = readSaved(sceneId, tokenId);
-        return link?.carrierId === carrierId ? link : null;
+        const permission = activeApproval(toKey(sceneId, tokenId));
+        if (!permission) return null;
+        const target = tokenTarget(sceneId, tokenId);
+        const link = readSavedLink(api, target);
+        if (link?.carrierId !== permission.carrierId || link.revision !== permission.revision)
+          return null;
+        return api.moduleData.get(target, retirementKey(link)) === true ? null : link;
       }
       const getTokens = (sceneId: string): readonly SceneToken[] => {
         const scene = api.scene.getCurrentScene();
@@ -85,6 +94,23 @@ export const attach: Feature = {
       /** Везёт ли токен сам VTTG. */
       const isRiding = (sceneId: string, tokenId: string): boolean =>
         !!getTokens(sceneId).find(({ id }) => id === tokenId)?.carriedBy;
+
+      const mounts = new WeakMap<TokenDecorationContext, string>();
+      function observe(context: TokenDecorationContext): void {
+        const carrier = context.getToken()?.carriedBy?.tokenId;
+        const isNewMount = !!carrier && carrier !== mounts.get(context);
+        if (carrier) mounts.set(context, carrier);
+        else mounts.delete(context);
+        dropStale(context.sceneId, context.tokenId, isNewMount);
+      }
+
+      const sizes = trackTokenSizes(api, 'attach-size', { onCreate: observe, onUpdate: observe });
+      onStop(sizes.stop);
+      void approved.load().then((loaded) => {
+        if (!loaded) return;
+        const scene = api.scene.getCurrentScene();
+        scene?.tokens.forEach(({ id, carriedBy }) => dropStale(scene.id, id, !!carriedBy));
+      });
 
       /** Едет ли `tokenId` за `carrierId`, сам или через другие токены. */
       function follows(
@@ -133,36 +159,50 @@ export const attach: Feature = {
         const dy = rider.y - carrier.y;
         const link = getLink(sceneId, rider.id);
         if (link?.carrierId === carrier.id && link.dx === dx && link.dy === dy) return;
-        if (link?.carrierId !== carrier.id) {
-          await approved.set(toKey(sceneId, rider.id), carrier.id);
+        const target = tokenTarget(sceneId, rider.id);
+        if (link?.carrierId === carrier.id) {
+          await api.moduleData.set(target, DATA_KEY, { ...link, dx, dy });
+          return;
         }
-        const next: Link = { carrierId: carrier.id, dx, dy };
-        await api.moduleData.set(toTarget(sceneId, rider.id), DATA_KEY, next);
+        const previous = readSavedLink(api, target);
+        const next = { carrierId: carrier.id, revision: newRevision() };
+        await api.moduleData.set(target, DATA_KEY, { ...next, dx, dy });
+        try {
+          await approved.set(toKey(sceneId, rider.id), next);
+        } catch (error) {
+          // Если другой мастер уже записал свою связь, не заменяем её при откате.
+          if (readSavedLink(api, target)?.revision === next.revision) {
+            try {
+              if (previous) await api.moduleData.set(target, DATA_KEY, previous);
+              else await api.moduleData.delete(target, DATA_KEY);
+            } catch (rollbackError) {
+              console.error(`[${api.moduleId}] Прежняя связь не восстановилась`, rollbackError);
+            }
+          }
+          throw error;
+        }
       }
 
-      async function removeLink(sceneId: string, tokenId: string): Promise<void> {
-        // Разрешение снимаем всегда: связь на токене мог стереть, а потом вернуть его владелец.
-        await approved.delete(toKey(sceneId, tokenId));
-        if (readSaved(sceneId, tokenId) === null) return;
-        await api.moduleData.delete(toTarget(sceneId, tokenId), DATA_KEY);
+      async function revoke(key: string, link: LinkIdentity | null): Promise<void> {
+        if (link) await approved.set(revokedKey(key, link), true);
       }
-
-      /** Чьи связи сейчас меняются. */
-      const busy = new Set<string>();
 
       /**
        * Токен посадили средствами VTTG: прежняя связь больше не нужна. Иначе, сойдя, он
        * уехал бы через всю карту за старым носителем.
        */
-      function dropStale(sceneId: string, tokenId: string): void {
+      function dropStale(sceneId: string, tokenId: string, isNewMount = false): void {
         const key = toKey(sceneId, tokenId);
-        if (approved.get(key) === undefined || busy.has(key) || !isRiding(sceneId, tokenId)) return;
-        busy.add(key);
-        removeLink(sceneId, tokenId)
-          .catch((error: unknown) =>
-            console.error(`[${api.moduleId}] Прежнее прикрепление не снялось`, error),
-          )
-          .finally(() => busy.delete(key));
+        const link = activeApproval(key);
+        if (!link || changes.has(key)) return;
+        if (
+          !isNewMount &&
+          api.moduleData.get(tokenTarget(sceneId, tokenId), retirementKey(link)) !== true
+        )
+          return;
+        void change(sceneId, tokenId, () => revoke(key, link)).catch((error: unknown) =>
+          console.error(`[${api.moduleId}] Прежнее прикрепление не снялось`, error),
+        );
       }
 
       async function attachTo(
@@ -171,17 +211,33 @@ export const attach: Feature = {
         carrier: SceneToken,
       ): Promise<void> {
         const rideId = rider.carriedBy?.tokenId;
+        const key = toKey(sceneId, rider.id);
+        const previous = activeApproval(key);
         if (rideId === carrier.id) {
-          await removeLink(sceneId, rider.id);
+          await revoke(key, previous);
           return;
         }
         if (isOn(rider, carrier)) {
           await confirmCarry(api.tokens.attach(sceneId, rider.id, carrier.id));
-          await removeLink(sceneId, rider.id);
+          await revoke(key, previous);
           return;
         }
         if (rideId) await confirmCarry(api.tokens.detach(sceneId, rider.id));
-        await saveLink(sceneId, rider, carrier);
+        try {
+          await saveLink(sceneId, rider, carrier);
+        } catch (error) {
+          if (rideId) {
+            try {
+              await confirmCarry(api.tokens.attach(sceneId, rider.id, rideId));
+            } catch (rollbackError) {
+              throw new Error(
+                `${String(error)}. Прежняя посадка не восстановилась: ${String(rollbackError)}`,
+                { cause: rollbackError },
+              );
+            }
+          }
+          throw error;
+        }
       }
 
       /** Место прикреплённого токена, не дальше края карты. */
@@ -200,9 +256,15 @@ export const attach: Feature = {
           const { x, y } = getLanding(token.id) ?? token;
           return { ...token, x, y };
         };
-        saveLink(sceneId, land(rider), land(carrier)).catch((error: unknown) =>
-          reportFailure(api, 'Не удалось прикрепить токены', error),
-        );
+        const current = getLink(sceneId, rider.id);
+        if (!current) return;
+        const from = land(rider);
+        const to = land(carrier);
+        void change(sceneId, rider.id, async () => {
+          const link = getLink(sceneId, rider.id);
+          if (link?.carrierId === current.carrierId && link.revision === current.revision)
+            await saveLink(sceneId, from, to);
+        }).catch((error: unknown) => reportFailure(api, 'Не удалось прикрепить токены', error));
       }
 
       /** Запоминает новое место прикреплённого токена, если его выбрал мастер, а носитель стоял. */
@@ -263,7 +325,6 @@ export const attach: Feature = {
           const token = tokens.find(({ id }) => id === tokenId);
           if (!token) return;
           if (!isTeleported(token)) forgetLanding(tokenId);
-          if (token.carriedBy) dropStale(sceneId, tokenId);
           settle(sceneId, token, tokens);
           pull(sceneId, token, tokens);
         });
@@ -281,19 +342,17 @@ export const attach: Feature = {
         isVisible: (context) => listRiders(context).length > 0,
         async onSelect(context) {
           const { sceneId, tokenId } = context;
-          const carrier = getTokens(sceneId).find(({ id }) => id === tokenId);
-          if (!carrier) return;
           const riders = listRiders(context);
           const results = await Promise.allSettled(
-            riders.map(async (rider) => {
-              const key = toKey(sceneId, rider.id);
-              busy.add(key);
-              try {
-                await attachTo(sceneId, rider, carrier);
-              } finally {
-                busy.delete(key);
-              }
-            }),
+            riders.map(({ id }) =>
+              change(sceneId, id, async () => {
+                const tokens = getTokens(sceneId);
+                const rider = tokens.find((token) => token.id === id);
+                const carrier = tokens.find((token) => token.id === tokenId);
+                if (rider && carrier && !follows(sceneId, tokens, tokenId, id))
+                  await attachTo(sceneId, rider, carrier);
+              }),
+            ),
           );
           reportRefusals(api, 'Не удалось прикрепить', results);
         },
@@ -308,12 +367,16 @@ export const attach: Feature = {
         icon: 'tabler:unlink',
         gmOnly: true,
         isVisible: ({ sceneId, tokenId }) =>
-          isRiding(sceneId, tokenId) || readSaved(sceneId, tokenId) !== null,
+          isRiding(sceneId, tokenId) || activeApproval(toKey(sceneId, tokenId)) !== null,
         async onSelect({ sceneId, tokenId }) {
-          await attempt(api, 'Не удалось открепить токен', async () => {
-            if (isRiding(sceneId, tokenId)) await confirmCarry(api.tokens.detach(sceneId, tokenId));
-            await removeLink(sceneId, tokenId);
-          });
+          await attempt(api, 'Не удалось открепить токен', () =>
+            change(sceneId, tokenId, async () => {
+              const key = toKey(sceneId, tokenId);
+              await revoke(key, activeApproval(key));
+              if (isRiding(sceneId, tokenId))
+                await confirmCarry(api.tokens.detach(sceneId, tokenId));
+            }),
+          );
         },
       });
       onStop(() => api.contextMenu.unregister('detach'));
