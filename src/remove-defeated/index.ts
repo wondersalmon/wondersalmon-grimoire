@@ -20,6 +20,8 @@ export const REMOVE_FROM: Choices<boolean> = { combat: false, scene: true };
 
 /** Столько миллисекунд ждём второго нажатия. */
 export const CONFIRM_TIME = 6000;
+/** Раньше это двойной щелчок: предупреждение ещё не прочли. */
+export const DOUBLE_CLICK = 500;
 
 /**
  * «Уборка выбывших», кнопка мастера: убирает их из боя и, если так выбрано, токены со
@@ -54,6 +56,7 @@ export const removeDefeated: Feature = {
 
       /** Кого предупредили, что удалим со сцены. `null` — ещё никого. */
       const warned = shallowRef<string | null>(null);
+      let warnedAt = 0;
       let warnTimer: ReturnType<typeof setTimeout> | undefined;
       const calmDown = () => {
         clearTimeout(warnTimer);
@@ -67,9 +70,11 @@ export const removeDefeated: Feature = {
       function isConfirmed(entries: readonly CombatEntry[]): boolean {
         const ids = describe(entries);
         const isSame = warned.value === ids;
+        if (isSame && Date.now() - warnedAt < DOUBLE_CLICK) return false;
         calmDown();
         if (isSame) return true;
         warned.value = ids;
+        warnedAt = Date.now();
         warnTimer = setTimeout(calmDown, CONFIRM_TIME);
         api.notifications.warning(
           'Нажмите ещё раз, чтобы удалить токены',

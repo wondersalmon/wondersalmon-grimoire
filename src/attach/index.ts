@@ -23,6 +23,8 @@ import { addSeatItem } from './seat';
 interface Operation {
   /** С какого носителя она сейчас ссаживает: посадка на него — прежняя, а не новая. */
   leaving?: string;
+  /** С какого уже ссадила или ссаживает: сцена может ещё показывать токен на нём. */
+  left?: string;
 }
 
 const clamp = (value: number, max: number): number => Math.max(0, Math.min(value, max));
@@ -67,7 +69,9 @@ export const attach: Feature = {
           const link = activeApproval(key);
           // Связь, записанную отсюда, сверила сама посадка: данные сцены могли отстать.
           const isOurs = !!link && written.get(key)?.id === retirementKey(link);
-          dropStale(scene.id, id, isFirst && !isOurs ? carriedBy?.tokenId : undefined);
+          const mount = carriedBy?.tokenId;
+          const isOld = isOurs || running.get(key)?.left === mount;
+          dropStale(scene.id, id, isFirst && !isOld ? mount : undefined);
         });
       }
 
@@ -268,16 +272,20 @@ export const attach: Feature = {
         // Отменяем то, что было до посадки: прежнюю связь и ту, что в этот миг записывают.
         // Команда, начатая позже, посадку уже видела, и её связь должна остаться.
         const stale = link && retirementKey(link);
+        // Ждущая команда к тому же носителю должна записать новую связь, а не поправить эту.
+        if (stale) unsaved.set(key, stale);
         const active = running.get(key);
         const writer = active?.leaving === mount ? undefined : active;
         void change(sceneId, tokenId, async () => {
           const current = activeApproval(key);
-          if (!current) return;
-          const id = retirementKey(current);
+          const id = current && retirementKey(current);
           const last = written.get(key);
-          const isJustWritten = !!writer && last?.id === id && last.by === writer;
-          if (id !== stale && !isJustWritten) return;
-          unsaved.set(key, retirementKey(current));
+          const isJustWritten = !!writer && last?.id === id && last?.by === writer;
+          if (!current || !id || (id !== stale && !isJustWritten)) {
+            if (unsaved.get(key) === stale) unsaved.delete(key);
+            return;
+          }
+          unsaved.set(key, id);
           await revoke(key, current);
           unsaved.delete(key);
         }).catch((error: unknown) =>
@@ -305,6 +313,7 @@ export const attach: Feature = {
         }
         if (rideId) {
           operation.leaving = rideId;
+          operation.left = rideId;
           await confirmCarry(api.tokens.detach(sceneId, rider.id));
           operation.leaving = undefined;
         }

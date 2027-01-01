@@ -535,27 +535,31 @@ describe('прикрепление', () => {
       expect(fake.where('rider')).toEqual([1000, 0]);
     });
 
-    it('посадка до команды, которая ждёт очереди, новую связь не отменяет', async () => {
-      const fake = await linked();
-      fake.add('cart', 400);
-      const realSet = fake.api.moduleData.set;
-      let finishWriting!: () => void;
-      const finish = new Promise<void>((resolve) => (finishWriting = resolve));
-      fake.api.moduleData.set = async (...args) => {
-        await finish;
-        return realSet(...args);
-      };
-      fake.moveToken('rider', { x: 160, y: 0 });
-      const first = fake.menu.get('attach')!.onSelect(fake.context('horse'));
-      await flushPromises();
-      const second = fake.menu.get('attach')!.onSelect(fake.context('cart'));
-      fake.moveToken('rider', { x: 160, y: 0, carriedBy: { tokenId: 'wagon' } });
-      finishWriting();
-      await Promise.all([first, second]);
-      await flushPromises();
-      await fake.walk('cart', 500);
-      expect(fake.where('rider')).toEqual([260, 0]);
-    });
+    it.each(['cart', 'horse'])(
+      'посадка до команды из очереди не отменяет связь с %s',
+      async (to) => {
+        const fake = await linked();
+        fake.add('cart', 400);
+        const realSet = fake.api.moduleData.set;
+        let finishWriting!: () => void;
+        const finish = new Promise<void>((resolve) => (finishWriting = resolve));
+        fake.api.moduleData.set = async (...args) => {
+          await finish;
+          return realSet(...args);
+        };
+        fake.moveToken('rider', { x: 160, y: 0 });
+        const first = fake.menu.get('attach')!.onSelect(fake.context('horse'));
+        await flushPromises();
+        const second = fake.menu.get('attach')!.onSelect(fake.context(to));
+        fake.moveToken('rider', { x: 160, y: 0, carriedBy: { tokenId: 'wagon' } });
+        finishWriting();
+        await Promise.all([first, second]);
+        await flushPromises();
+        const [from] = fake.where(to) as [number, number];
+        await fake.walk(to, from + 100);
+        expect(fake.where('rider')).toEqual([260, 0]);
+      },
+    );
 
     it('сидящего прикрепляют в строй, пока мир загружается', async () => {
       const fake = createApi({}, { isGM: true });

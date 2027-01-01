@@ -191,7 +191,12 @@ body .qol-panel.qol-poll--collapsed {
   height: auto;
   min-height: 34px;
   padding: 6px 14px;
+  font-size: 13px;
   color: var(--ui-text, #e5e7eb);
+  /* Кнопка в общих стилях без рамки, а плашке она нужна, как панели. */
+  border: 1px solid var(--ui-border, #3f3f46);
+  border-top: 2px solid var(--qol-accent);
+  border-radius: 10px;
 }
 
 .qol-poll__head,

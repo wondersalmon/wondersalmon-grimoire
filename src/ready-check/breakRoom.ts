@@ -99,9 +99,11 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
 
     const endsAt = remaining === null ? null : now + remaining;
     current.value = { id, revision, startedAt: now - elapsed, endsAt, people };
-    if (people.some((it) => it.userId === me.userId && it.status === pending.value)) {
-      pending.value = null;
-    }
+    // Мастер принял отметку или поставил свою: прежнюю больше не повторяем.
+    const findMine = (list: readonly Person[] = []) =>
+      list.find((it) => it.userId === me.userId)?.status;
+    const [before, after] = [findMine(mine?.people), findMine(people)];
+    if (after === pending.value || (before && before !== after)) pending.value = null;
     if (!isGM && !mine) pause.start();
     // Мастер вернулся: пока его не было, кто-то мог остаться без перерыва.
     if (isGM && !mine) send();

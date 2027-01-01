@@ -205,6 +205,7 @@ export default (table) =>
       await hurt(0);
       await gm.press('Убрать выбывших из боя и со сцены: 1');
       check('без второго нажатия токен на месте', rat.actorId in (await totals()));
+      await delay(700);
       await gm.press('Нажмите ещё раз, чтобы удалить токены: 1');
       await eventually('выбывшая крыса ушла из боя', totals, (it) => !(rat.actorId in it));
       check('остальные остались', Object.keys(await totals()).length === 2, await totals());
