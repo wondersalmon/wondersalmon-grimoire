@@ -39,6 +39,9 @@ export const attach: Feature = {
       onStop(selection.stop);
       const changes = new Map<string, Promise<void>>();
       const toKey = (sceneId: string, tokenId: string) => `${sceneId}/${tokenId}`;
+      /** Связи, которые посадка отменила, а хранилище об этом ещё не знает. */
+      const unsaved = new Map<string, string>();
+      let isLoaded = false;
       const revokedKey = (key: string, link: LinkIdentity) =>
         `revoked/${key}/${retirementKey(link)}`;
       /**
@@ -47,7 +50,12 @@ export const attach: Feature = {
        */
       function reconcile() {
         const scene = api.scene.getCurrentScene();
-        scene?.tokens.forEach(({ id }) => dropStale(scene.id, id));
+        // До первого удачного чтения посадку было не с чем сверить.
+        const isFirst = !isLoaded;
+        isLoaded = true;
+        scene?.tokens.forEach(({ id, carriedBy }) =>
+          dropStale(scene.id, id, isFirst && !!carriedBy),
+        );
       }
 
       const approved = createMasterRecords(api, onStop, {
@@ -78,8 +86,9 @@ export const attach: Feature = {
       }
 
       function getLink(sceneId: string, tokenId: string): Link | null {
-        const permission = activeApproval(toKey(sceneId, tokenId));
-        if (!permission) return null;
+        const key = toKey(sceneId, tokenId);
+        const permission = activeApproval(key);
+        if (!permission || unsaved.get(key) === retirementKey(permission)) return null;
         const target = tokenTarget(sceneId, tokenId);
         const link = readSavedLink(api, target);
         if (link?.carrierId !== permission.carrierId || link.revision !== permission.revision)
@@ -106,11 +115,7 @@ export const attach: Feature = {
 
       const sizes = trackTokenSizes(api, 'attach-size', { onCreate: observe, onUpdate: observe });
       onStop(sizes.stop);
-      void approved.load().then((loaded) => {
-        if (!loaded) return;
-        const scene = api.scene.getCurrentScene();
-        scene?.tokens.forEach(({ id, carriedBy }) => dropStale(scene.id, id, !!carriedBy));
-      });
+      void approved.load();
 
       /** Едет ли `tokenId` за `carrierId`, сам или через другие токены. */
       function follows(
@@ -193,14 +198,26 @@ export const attach: Feature = {
        */
       function dropStale(sceneId: string, tokenId: string, isNewMount = false): void {
         const key = toKey(sceneId, tokenId);
+        const isBusy = changes.has(key);
+        // Посадку во время другой записи не пропускаем: отмена встанет в очередь за ней.
+        if (isBusy && !isNewMount) return;
         const link = activeApproval(key);
-        if (!link || changes.has(key)) return;
-        if (
-          !isNewMount &&
-          api.moduleData.get(tokenTarget(sceneId, tokenId), retirementKey(link)) !== true
-        )
-          return;
-        void change(sceneId, tokenId, () => revoke(key, link)).catch((error: unknown) =>
+        if (!isBusy) {
+          if (!link) return;
+          const id = retirementKey(link);
+          const isStale =
+            isNewMount ||
+            unsaved.get(key) === id ||
+            api.moduleData.get(tokenTarget(sceneId, tokenId), id) === true;
+          if (!isStale) return;
+        }
+        void change(sceneId, tokenId, async () => {
+          const current = activeApproval(key);
+          if (!current) return;
+          unsaved.set(key, retirementKey(current));
+          await revoke(key, current);
+          unsaved.delete(key);
+        }).catch((error: unknown) =>
           console.error(`[${api.moduleId}] Прежнее прикрепление не снялось`, error),
         );
       }

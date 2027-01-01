@@ -487,6 +487,86 @@ describe('прикрепление', () => {
       expect(fake.where('rider')).toEqual([250, 0]);
     });
 
+    it('не уезжает за прежним носителем, если отмена при посадке не записалась', async () => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const fake = await linked();
+        const realSet = fake.api.storage.set;
+        fake.api.storage.set = () => Promise.reject(new Error('Нет связи'));
+        fake.moveToken('rider', { x: 600, y: 0, carriedBy: { tokenId: 'cart' } });
+        await flushPromises();
+        expect(errors).toHaveBeenCalled();
+        fake.moveToken('rider', { x: 1000, y: 0, carriedBy: null });
+        await flushPromises();
+        await fake.walk('horse', 300);
+        expect(fake.where('rider')).toEqual([1000, 0]);
+
+        await flushPromises();
+        // Связь вернулась: отмена записывается со следующим обновлением.
+        fake.api.storage.set = realSet;
+        fake.moveToken('rider', { x: 1010, y: 0 });
+        await flushPromises();
+        expect([...fake.stored.keys()].some((key) => key.startsWith('attached:revoked/'))).toBe(
+          true,
+        );
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('посадка во время другой записи тоже отменяет строй', async () => {
+      const fake = await linked();
+      const realSet = fake.api.moduleData.set;
+      let finishWriting!: () => void;
+      const finish = new Promise<void>((resolve) => (finishWriting = resolve));
+      fake.api.moduleData.set = async (...args) => {
+        await finish;
+        return realSet(...args);
+      };
+      fake.moveToken('rider', { x: 160, y: 0 });
+      const attaching = fake.menu.get('attach')!.onSelect(fake.context('horse'));
+      await flushPromises();
+      fake.moveToken('rider', { x: 600, y: 0, carriedBy: { tokenId: 'cart' } });
+      finishWriting();
+      await attaching;
+      await flushPromises();
+      fake.moveToken('rider', { x: 1000, y: 0, carriedBy: null });
+      await fake.walk('horse', 300);
+      expect(fake.where('rider')).toEqual([1000, 0]);
+    });
+
+    it('сверяет посадку, когда прикрепления прочитались со второго раза', async () => {
+      vi.useFakeTimers();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const fake = createApi({}, { isGM: true });
+        const target = { kind: 'token', id: 'hero', sceneId: 'scene' } as const;
+        await fake.api.storage.set('attached:scene/hero', 'cart');
+        await fake.api.moduleData.set(target, 'attached', { carrierId: 'cart', dx: 50, dy: 0 });
+        const realGetAll = fake.api.storage.getAll;
+        fake.api.storage.getAll = () => Promise.reject(new Error('Нет связи'));
+        stops.push(attach.start(fake.api));
+        fake.addToken({ sceneId: 'scene', tokenId: 'cart' }, { x: 100, y: 0 });
+        fake.addToken(
+          { sceneId: 'scene', tokenId: 'hero' },
+          { x: 600, y: 0, carriedBy: { tokenId: 'horse' } },
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        fake.api.storage.getAll = realGetAll;
+        fake.receive('attached:changed', null);
+        await vi.advanceTimersByTimeAsync(1000);
+        fake.moveToken('hero', { x: 1000, y: 0, carriedBy: null });
+        fake.emit('token:moved', 'scene', 'cart', { x: 300, y: 0 }, { x: 100, y: 0 });
+        fake.moveToken('cart', { x: 300, y: 0 });
+        await vi.advanceTimersByTimeAsync(0);
+        const hero = fake.api.scene.getCurrentScene()!.tokens.find(({ id }) => id === 'hero');
+        expect(hero?.x).toBe(1000);
+      } finally {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      }
+    });
+
     it('при отказе хранилища возвращает прежнюю посадку', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
