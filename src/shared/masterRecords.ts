@@ -59,6 +59,7 @@ export function createMasterRecords(
   return {
     load,
     get: (id: string): unknown => records.get(id),
+    keys: (): string[] => [...records.keys()],
     async set(id: string, value: unknown): Promise<void> {
       await api.storage.set(prefix + id, value);
       edits += 1;

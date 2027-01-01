@@ -204,6 +204,20 @@ describe('перерыв', () => {
     expect(readState(state)).toBeNull();
   });
 
+  it('отметка без мастера видна сразу и доходит, когда он вернулся', async () => {
+    const { join, leave } = createTable();
+    const [gm, bard] = [join('gm', true), join('bard')];
+    await gm.room.open();
+    leave(gm);
+    bard.room.answer('away');
+    expect([bard.room.pending.value, statuses(bard)]).toEqual(['away', { bard: 'waiting' }]);
+    const back = join('gm', true);
+    expect(statuses(back)).toEqual({ bard: 'away' });
+    expect([bard.room.pending.value, statuses(bard)]).toEqual([null, { bard: 'away' }]);
+    back.room.answer('back', { userId: 'bard', name: 'Имя bard' });
+    expect(statuses(bard)).toEqual({ bard: 'back' });
+  });
+
   it('игрок не может ответить за другого', async () => {
     const { join } = createTable();
     const [gm, bard] = [join('gm', true), join('bard')];
@@ -608,6 +622,39 @@ describe('объявление перерыва', () => {
     stop();
   });
 
+  it('конец отсчёта звенит один раз, даже если часы у игрока поправились', async () => {
+    const settings = { break: JSON.stringify({ id: 'x' }) };
+    const { api, sounds, receive } = createApi(settings, { isGM: false });
+    const stop = readyCheck.start(api);
+    const state = { id: 'x', people: [], elapsed: 60_000 };
+    receive('break:state', { ...state, revision: 1, remaining: 300_000 });
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(sounds).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    receive('break:state', { ...state, revision: 2, remaining: 200 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sounds).toHaveLength(1);
+    receive('break:state', { ...state, revision: 3, remaining: 300_000 });
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(sounds).toHaveLength(2);
+    stop();
+  });
+
+  it('мастер узнаёт, что все на месте', async () => {
+    const { api, slots, notices, receive } = createApi();
+    const stop = readyCheck.start(api);
+    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    const { id } = JSON.parse(String(api.settings.get('break'))) as { id: string };
+    const person = { userId: 'bard', name: 'Бард' };
+    receive('break:hello', { ...person, isGM: false });
+    await nextTick();
+    expect(notices).toEqual([]);
+    receive('break:answer', { breakId: id, ...person, status: 'back' });
+    await nextTick();
+    expect(notices).toEqual(['Все на месте: Можно продолжать игру']);
+    stop();
+  });
+
   it('тому, кто зашёл посреди перерыва, о начале не объявляет', async () => {
     const settings = { break: JSON.stringify({ id: 'x' }) };
     const { api, sounds, receive, slots } = createApi(settings, { isGM: false });
@@ -684,8 +731,8 @@ describe('панель перерыва', () => {
     await gm.room.open();
     await nextTick();
     await panel.findAll('footer button')[1]!.trigger('click');
-    expect(panel.text()).toContain('вернулся');
-    expect(panel.text()).toContain('Все вернулись!');
+    expect(panel.text()).toContain('на месте');
+    expect(panel.text()).toContain('Все на месте!');
     panel.unmount();
   });
 

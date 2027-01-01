@@ -159,7 +159,7 @@ export default async function shoot({ gm, player, fixture, eventually }) {
     // Перерыв
     await gm.press('Объявить перерыв');
     await seen('перерыв', player, '.qol-break');
-    await player.press('Отошёл');
+    await player.press('Отхожу');
     await delay(5500);
     await shot(gm, 'break');
     await gm.press('Закончить перерыв');

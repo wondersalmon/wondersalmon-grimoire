@@ -4,7 +4,7 @@ import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { addSelected } from '../src/add-selected';
-import { removeDefeated } from '../src/remove-defeated';
+import { CONFIRM_TIME, removeDefeated } from '../src/remove-defeated';
 import { joinCombat } from '../src/squad/combat';
 import { turnOrigin } from '../src/turn-origin';
 import {
@@ -646,6 +646,19 @@ describe('выделенных в бой', () => {
     expect(notices).toEqual(['Сначала выделите токены']);
   });
 
+  it('говорит о токенах без персонажа и существа', () => {
+    const { addToken, emit, press, calls, notices } = setup();
+    addToken({ sceneId: 'scene', tokenId: 'barrel' }, { x: 0, y: 0 });
+    emit('token:selected', 'scene', ['barrel']);
+    press();
+    expect(calls).toEqual([]);
+    expect(notices.at(-1)).toContain('У этих токенов нет персонажа или существа');
+    emit('token:selected', 'scene', ['barrel', 'token-hero']);
+    press();
+    expect(notices.at(-1)).toContain('Токенов без персонажа или существа: 1');
+    expect(calls).toEqual([['combat.start']]);
+  });
+
   it('показывает причину отказа', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { api, select, press, notices } = setup();
@@ -730,10 +743,37 @@ describe('выбывшие', () => {
     expect(button.attributes('aria-label')).toBe('Убрать выбывших из боя и со сцены: 1');
     expect(button.text()).toBe('1');
     await button.trigger('click');
+    expect(calls).toEqual([]);
+    expect(notices.at(-1)).toContain('Нажмите ещё раз');
+    expect(button.attributes('aria-label')).toBe('Нажмите ещё раз, чтобы удалить токены: 1');
+    await button.trigger('click');
     expect(calls).toEqual([
       ['combat.remove', 'ogre'],
       ['tokens.remove', 'scene', 'token-ogre'],
     ]);
+  });
+
+  it('второе нажатие не считается, если прошло время или выбыл кто-то ещё', async () => {
+    vi.useFakeTimers();
+    try {
+      const { setEncounter, probe, slots, calls, change } = await setup();
+      setEncounter(encounter(0));
+      change('remove-defeated-from', 'scene');
+      probe('ogre', 0);
+      await nextTick();
+      const button = mount(slots.get('toolbar:buttons')!).get('button');
+      await button.trigger('click');
+      await vi.advanceTimersByTimeAsync(CONFIRM_TIME);
+      await button.trigger('click');
+      probe('rat', 0);
+      await nextTick();
+      await button.trigger('click');
+      expect(calls).toEqual([]);
+      await button.trigger('click');
+      expect(calls.filter(([name]) => name === 'tokens.remove')).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('участника с двумя ходами считает и убирает один раз', async () => {
@@ -774,7 +814,9 @@ describe('выбывшие', () => {
     probe('ogre', 0);
     probe('rat', 0);
     await nextTick();
-    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    const button = mount(slots.get('toolbar:buttons')!).get('button');
+    await button.trigger('click');
+    await button.trigger('click');
     expect(calls).toContainEqual(['combat.remove', 'rat']);
     expect(calls).toContainEqual(['tokens.remove', 'scene', 'token-rat']);
     expect(calls).not.toContainEqual(['tokens.remove', 'scene', 'token-ogre']);
@@ -795,7 +837,9 @@ describe('выбывшие', () => {
     change('remove-defeated-from', 'scene');
     probe('ogre', 0);
     await nextTick();
-    await mount(slots.get('toolbar:buttons')!).get('button').trigger('click');
+    const button = mount(slots.get('toolbar:buttons')!).get('button');
+    await button.trigger('click');
+    await button.trigger('click');
     expect(calls).toContainEqual(['tokens.remove', 'scene', 'twin']);
     expect(notices.at(-1)).toBe('Не удалось убрать: 1 из 1: Нет связи');
     vi.restoreAllMocks();

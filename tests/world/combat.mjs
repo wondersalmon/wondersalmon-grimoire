@@ -204,6 +204,8 @@ export default (table) =>
       );
       await hurt(0);
       await gm.press('Убрать выбывших из боя и со сцены: 1');
+      check('без второго нажатия токен на месте', rat.actorId in (await totals()));
+      await gm.press('Нажмите ещё раз, чтобы удалить токены: 1');
       await eventually('выбывшая крыса ушла из боя', totals, (it) => !(rat.actorId in it));
       check('остальные остались', Object.keys(await totals()).length === 2, await totals());
       for (const [who, user] of both) {
@@ -239,6 +241,7 @@ export default (table) =>
           (it) => it === 1,
         );
       };
+      await gm.eval(`sessionStorage.removeItem('wondersalmon-grimoire:squad-count')`);
       await openSquad();
       check('плашка показывает формулу хитов', (await textOf(gm, '.qol-squad')).includes('1к1+4'));
       await gm.key('Escape');

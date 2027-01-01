@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, useTemplateRef } from 'vue';
 
 import AppIcon from '../shared/AppIcon.vue';
 import type { PollRoom } from './pollRoom';
@@ -26,6 +26,21 @@ const result = computed(() => {
   const counts = options.value.map(({ label, count }) => `${label} — ${count}`).join(', ');
   return `Голосование закончено. ${poll.value.text}: ${counts}`;
 });
+
+const expandButton = useTemplateRef<HTMLButtonElement>('expandButton');
+const hideButton = useTemplateRef<HTMLButtonElement>('hideButton');
+
+/** Нажатая кнопка пропадает, поэтому фокус переходит на ту, что её сменила. */
+async function collapse(): Promise<void> {
+  props.room.hide();
+  await nextTick();
+  expandButton.value?.focus();
+}
+async function expand(): Promise<void> {
+  props.room.expand();
+  await nextTick();
+  hideButton.value?.focus();
+}
 </script>
 
 <template>
@@ -33,16 +48,28 @@ const result = computed(() => {
   <Teleport to="body">
     <!-- Стоит на странице заранее: появившуюся вместе с текстом программы чтения с экрана пропускают. -->
     <p class="qol-poll-result" role="status">{{ result }}</p>
-    <section v-if="poll" class="qol-panel qol-poll" aria-label="Голосование">
+    <button
+      v-if="poll && room.isCollapsed.value"
+      ref="expandButton"
+      type="button"
+      class="qol-button qol-panel qol-poll qol-poll--collapsed"
+      :title="poll.text"
+      aria-label="Развернуть голосование"
+      @click="expand"
+    >
+      Голосование
+    </button>
+    <section v-else-if="poll" class="qol-panel qol-poll" aria-label="Голосование">
       <header class="qol-poll__head">
         <strong>{{ poll.text }}</strong>
         <button
           v-if="poll.counts || !isMine"
+          ref="hideButton"
           type="button"
           class="qol-button"
-          title="Скрыть"
-          aria-label="Скрыть голосование"
-          @click="room.hide"
+          :title="poll.counts ? 'Скрыть' : 'Свернуть'"
+          :aria-label="poll.counts ? 'Скрыть голосование' : 'Свернуть голосование'"
+          @click="collapse"
         >
           <AppIcon name="close" />
         </button>
@@ -77,7 +104,7 @@ const result = computed(() => {
           </button>
         </template>
         <span v-else class="qol-muted">
-          {{ room.myVote.value === null ? 'Выберите вариант' : 'Ваш выбор. Его можно сменить' }}
+          {{ room.myVote.value === null ? 'Выберите вариант' : 'Голос можно сменить' }}
         </span>
       </footer>
     </section>
@@ -155,6 +182,16 @@ body:has(.qol-break) .qol-poll {
   body:has(.qol-break) .qol-poll {
     max-height: calc((100vh - var(--qol-header-height) - 20px) / 2);
   }
+}
+
+/* Свёрнутый вопрос стоит там же. Стоит последним: правила выше той же точности. */
+body .qol-panel.qol-poll--collapsed {
+  display: inline-flex;
+  width: max-content;
+  height: auto;
+  min-height: 34px;
+  padding: 6px 14px;
+  color: var(--ui-text, #e5e7eb);
 }
 
 .qol-poll__head,

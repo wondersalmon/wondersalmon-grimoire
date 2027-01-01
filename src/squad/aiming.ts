@@ -2,6 +2,7 @@ import { reactive, shallowRef, watch } from 'vue';
 
 import type { Box } from '../shared/places';
 import { addToOverlay } from '../shared/sceneOverlay';
+import { tabMemory } from '../shared/tabMemory';
 import { trackTokenSizes } from '../shared/tokenSizes';
 import type {
   CanvasGrid,
@@ -13,7 +14,7 @@ import type {
 } from '../shared/vttg';
 import type { Creature } from '../shared/worldStore';
 import { createScatter, movePoint, planSquad, toCenter } from './aim';
-import { createChoice } from './choice';
+import { createChoice, readCount } from './choice';
 import { toBaseName } from './names';
 import type { Placing } from './placing';
 import SquadBar from './SquadBar.vue';
@@ -67,6 +68,8 @@ export function createAiming(
   });
   onStop(() => api.canvas.unregisterLayer(LAYER));
 
+  const countKey = `${api.moduleId}:squad-count`;
+  const fightKey = `${api.moduleId}:squad-fight`;
   let cancel: (() => void) | null = null;
   onStop(() => cancel?.());
 
@@ -78,7 +81,14 @@ export function createAiming(
       return;
     }
     const sceneId = scene.id;
-    const choice = reactive(createChoice());
+    // Засаду расставляют и до боя: сам собой он начаться не должен.
+    const isUnderway = api.combat.getEncounter()?.isActive === true;
+    const choice = reactive(
+      createChoice(
+        readCount(tabMemory.load(countKey)),
+        isUnderway || tabMemory.load(fightKey) !== null,
+      ),
+    );
     const scatter = createScatter();
     let aim: Aim | null = null;
     /** Скольким нашлось место под мышью. `null` — мышь ещё не на карте. */
@@ -169,6 +179,12 @@ export function createAiming(
         return;
       }
       const chosen = { ...choice };
+      tabMemory.save(countKey, String(chosen.count));
+      // Во время боя «В бой» включено само, о выборе мастера вне боя это не говорит.
+      if (!isUnderway) {
+        if (chosen.isFighting) tabMemory.save(fightKey, '1');
+        else tabMemory.forget(fightKey);
+      }
       finish();
       placing.put(creature, { sceneId, floorId: target.floorId, boxes }, chosen);
     }

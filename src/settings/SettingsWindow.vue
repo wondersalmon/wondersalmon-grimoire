@@ -73,20 +73,19 @@ async function step(direction: 1 | -1): Promise<void> {
         class="qol-group"
         :class="{ 'qol-group--off': isOff(group) }"
       >
-        <h3>
-          <label>
-            <span class="qol-group__title">{{ group.title }}</span>
-            <small v-if="isOff(group)">
-              {{ group.entries.map(({ feature }) => nameOf(feature.key)).join(', ') }}
-            </small>
-            <small v-else>{{ countEnabled(group) }}</small>
-            <SwitchInput
-              :label="`Подраздел «${group.title}»`"
-              :value="!isOff(group)"
-              :save="(value) => save(group.key, value)"
-            />
-          </label>
-        </h3>
+        <!-- Не `label`: щелчок по заголовку выключил бы весь подраздел у всех. -->
+        <div class="qol-group__head">
+          <h3 class="qol-group__title">{{ group.title }}</h3>
+          <small v-if="isOff(group)">
+            {{ group.entries.map(({ feature }) => nameOf(feature.key)).join(', ') }}
+          </small>
+          <small v-else>{{ countEnabled(group) }}</small>
+          <SwitchInput
+            :label="`Подраздел «${group.title}»`"
+            :value="!isOff(group)"
+            :save="(value) => save(group.key, value)"
+          />
+        </div>
         <template v-if="!isOff(group)">
           <FeatureRow
             v-for="entry in group.entries"
@@ -137,24 +136,20 @@ async function step(direction: 1 | -1): Promise<void> {
   border-color: var(--qol-accent);
 }
 
-.qol-group h3 {
-  margin: 18px 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-/* Только заголовок: у полей в карточках функций свой `label`. */
-.qol-group h3 label {
+.qol-group__head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0 10px;
   align-items: center;
+  margin: 18px 0 8px;
   /* Переключатель стоит ровно над переключателями функций. */
   padding-right: 15px;
-  cursor: pointer;
 }
 
-.qol-group__title {
+.qol-group .qol-group__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--qol-accent-text);
 }
 
@@ -165,13 +160,10 @@ async function step(direction: 1 | -1): Promise<void> {
 }
 
 /* Выключенный подраздел — одна строка с названиями функций. */
-.qol-group--off h3 {
-  margin: 12px 0 0;
-}
-
-.qol-group--off h3 label {
+.qol-group--off .qol-group__head {
   grid-template-columns: minmax(0, 1fr) auto;
   padding: 10px 14px;
+  margin: 12px 0 0;
   border: 1px solid var(--ui-border, #3f3f46);
   border-radius: 9px;
 }

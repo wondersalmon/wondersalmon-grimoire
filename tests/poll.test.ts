@@ -291,26 +291,40 @@ describe('голосование', () => {
     expect(setup({ history }).panel()).toBeNull();
   });
 
-  it('скрытое остаётся скрытым после перезагрузки', async () => {
-    const { panel, publish } = setup();
-    await publish(foreign());
-    document.querySelector<HTMLButtonElement>('.qol-poll [title="Скрыть"]')!.click();
+  const isCollapsed = () => document.querySelector('.qol-poll--collapsed') !== null;
+  const collapse = async () => {
+    document.querySelector<HTMLButtonElement>('.qol-poll [title="Свернуть"]')!.click();
     await nextTick();
-    expect(panel()).toBeNull();
+  };
+
+  it('свёрнутый вопрос ждёт плашкой и после перезагрузки, на него можно ответить', async () => {
+    const { publish } = setup();
+    await publish(foreign());
+    await collapse();
+    expect(isCollapsed()).toBe(true);
     stop();
-    expect(setup({ history: [foreign()] }).panel()).toBeNull();
+    document.body.innerHTML = '';
+    const { press, calls } = setup({ history: [foreign()] });
+    expect(isCollapsed()).toBe(true);
+    document.querySelector<HTMLButtonElement>('.qol-poll--collapsed')!.click();
+    await nextTick();
+    expect(isCollapsed()).toBe(false);
+    await press('Направо');
+    expect(calls.at(-1)).toMatchObject(['socket.emit', 'poll:vote', { option: 1 }, { to: ['gm'] }]);
   });
 
-  it('скрытое не возвращается, удалённое пропадает', async () => {
+  it('новый вопрос важнее свёрнутого, а итог свёрнутого на экран не лезет', async () => {
     const { panel, publish, messages, emit } = setup();
     await publish(foreign());
-    document.querySelector<HTMLButtonElement>('.qol-poll [title="Скрыть"]')!.click();
-    await publish({ id: 'text', type: 'text', content: 'Привет' });
-    expect(panel()).toBeNull();
+    await collapse();
     await publish(foreign('poll-2'));
-    expect(panel()).not.toBeNull();
+    expect(isCollapsed()).toBe(false);
     messages.pop();
     emit('chat:message-deleted', 'poll-2');
+    await nextTick();
+    expect(isCollapsed()).toBe(true);
+    messages.pop();
+    emit('chat:message-deleted', 'poll-1');
     await nextTick();
     expect(panel()).toBeNull();
   });

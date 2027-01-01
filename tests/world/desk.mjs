@@ -159,6 +159,7 @@ export default (table) =>
       await gm.key('Escape');
       await delay(500);
 
+      await gm.eval(`sessionStorage.removeItem('wondersalmon-grimoire:squad-count')`);
       await pickFromList(gm, CREATURE, 'Поставить отряд');
       await eventually(
         'плашка открыта',
@@ -167,7 +168,10 @@ export default (table) =>
       );
       // `press` не нажмёт закрытую кнопку: заодно видно, что пауза плашку не прячет.
       for (let left = 5; left > 1; left--) await gm.press('Меньше');
-      await gm.press('В бой');
+      const isFighting = await gm.eval(
+        `[...document.querySelectorAll('.qol-squad .qol-toggle')].at(-1).getAttribute('aria-pressed')`,
+      );
+      if (isFighting === 'true') await gm.press('В бой');
       // Стрелки ловит сцена, а не кнопка плашки.
       await gm.eval('document.activeElement?.blur()');
       const aim = async () => (await shapesOf(gm, hero.tokenId, AIM))[0] ?? null;

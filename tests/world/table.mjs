@@ -22,6 +22,7 @@ export default (table) =>
         await delay(500);
         await setPaused(master, before.paused);
         for (const user of [master, guest]) {
+          if (await count(user, '.qol-poll--collapsed')) await user.press('Развернуть голосование');
           if ((await user.labels('Скрыть голосование')).length > 0)
             await user.press('Скрыть голосование');
         }
@@ -71,6 +72,18 @@ export default (table) =>
             `[...document.querySelectorAll('.qol-poll__count')].map((it) => it.textContent.trim()).join()`,
           ),
         (it) => it === '0,1',
+      );
+      await player.press('Свернуть голосование');
+      await eventually(
+        'вопрос свёрнут в плашку',
+        () => textOf(player, '.qol-poll--collapsed'),
+        (it) => it === 'Голосование',
+      );
+      await player.press('Развернуть голосование');
+      await eventually(
+        'плашка возвращает вопрос',
+        () => textOf(player, '.qol-poll'),
+        (it) => it?.includes('Город'),
       );
       await gm.press('Закончить');
       for (const [who, user] of both) {
@@ -140,8 +153,8 @@ export default (table) =>
         );
       }
       for (const [button, status] of [
-        ['Отошёл', 'отошёл'],
-        ['Вернулся', 'вернулся'],
+        ['Отхожу', 'перерыв'],
+        ['Я здесь', 'на месте'],
       ]) {
         await player.press(button);
         await eventually(

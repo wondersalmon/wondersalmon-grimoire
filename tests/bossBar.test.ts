@@ -233,6 +233,7 @@ describe('босс-бар', () => {
     expect(overlay.text()).toContain('игроки видят «Босс»');
 
     await overlay.get('.qol-boss__name').trigger('click');
+    expect(overlay.text()).toContain('Enter — показать игрокам, Esc — отменить');
     await overlay.get('input').trigger('blur');
     expect(api.moduleData.get(target, 'boss')).toEqual({ name: '', since });
 

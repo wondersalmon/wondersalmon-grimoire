@@ -30,6 +30,8 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
   /** Голоса по id участника, есть только у автора. */
   const votes = shallowRef<ReadonlyMap<string, Vote>>(new Map());
   const myVote = shallowRef<number | null>(null);
+  /** Участник свернул открытый вопрос в плашку. */
+  const isCollapsed = shallowRef(false);
   /** Голосование, итог которого уже отправлен. */
   let finishing: { id: string; until: number } | null = null;
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
@@ -65,13 +67,21 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     const before = current.value;
     // Итог показываем тем, у кого голосование было на экране.
     const ended = polls.findIndex((it) => it.counts && it.id === before?.id && !isHidden(it));
+    const isOpen = (it: Poll) => !it.counts && !isStale(it);
     const open = polls
       // Пока итог на экране, его сменит только голосование новее.
       .slice(ended + 1)
-      .filter((it) => !it.counts && !isHidden(it) && !isStale(it))
+      .filter((it) => isOpen(it) && !isHidden(it))
       .reverse();
-    // Чужое голосование не вытесняет своё: закончить его больше некому.
-    const shown = open.find(isMine) ?? open[0] ?? polls[ended] ?? null;
+    // Чужое голосование не вытесняет своё: закончить его больше некому. Свёрнутое
+    // ждёт плашкой, пока на экране нет другого.
+    const shown =
+      open.find(isMine) ??
+      open[0] ??
+      polls[ended] ??
+      polls.filter((it) => isOpen(it) && isHidden(it)).at(-1) ??
+      null;
+    isCollapsed.value = !!shown && isHidden(shown);
     if (shown?.id === before?.id && !shown?.counts === !before?.counts) return;
 
     current.value = shown;
@@ -91,6 +101,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     else if (myVote.value !== null) send(myVote.value);
   }
 
+  /** Закрывает итог, а открытый вопрос сворачивает в плашку: на него ещё можно ответить. */
   function hide(): void {
     if (current.value) {
       const { id, counts } = current.value;
@@ -99,6 +110,14 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
       if (counts) tabMemory.forget(hiddenKey(id));
       else tabMemory.save(hiddenKey(id), '1');
     }
+    refresh();
+  }
+
+  /** Разворачивает вопрос из плашки. */
+  function expand(): void {
+    if (!current.value) return;
+    hidden.delete(current.value.id);
+    tabMemory.forget(hiddenKey(current.value.id));
     refresh();
   }
 
@@ -143,6 +162,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     current,
     votes,
     myVote,
+    isCollapsed,
     isMine,
     vote(option: number): void {
       const poll = current.value;
@@ -166,6 +186,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
       }
     },
     hide,
+    expand,
     stop,
   };
 }
