@@ -110,6 +110,7 @@ function toggle(person: Person): void {
           v-if="room.isGM"
           type="button"
           class="qol-button qol-break__close"
+          data-ui-id="grimoire-break-end"
           title="Закончить перерыв"
           aria-label="Закончить перерыв"
           @click="room.close"

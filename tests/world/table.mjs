@@ -17,8 +17,8 @@ export default (table) =>
       onTidy('голосование и перерыв', async ({ gm: master, player: guest }) => {
         if ((await master.labels('Закончить')).some(({ label }) => label === 'Закончить'))
           await master.press('Закончить');
-        if ((await master.labels('Закончить перерыв')).length > 0)
-          await master.press('Закончить перерыв');
+        if (await count(master, '.qol-break__close'))
+          await master.ui('press', '--id', 'grimoire-break-end');
         await delay(500);
         await setPaused(master, before.paused);
         for (const user of [master, guest]) {
@@ -150,7 +150,7 @@ export default (table) =>
           (it) => it === status,
         );
       }
-      await gm.press('Закончить перерыв');
+      await gm.ui('press', '--id', 'grimoire-break-end');
       for (const [who, user] of both) {
         await eventually(
           `перерыв окончен, ${who}`,
@@ -168,7 +168,10 @@ export default (table) =>
       // Перерыв закончили раньше, чем сервер ответил на нажатие паузы.
       await gm.eval(`(() => {
       const press = (label) => {
-        const found = document.querySelector('[aria-label="' + label + '"], [title="' + label + '"]');
+        const found = document.querySelector(
+          '[aria-label="' + label + '"]:not([data-ui-id="grimoire-break-end"]), ' +
+          '[title="' + label + '"]:not([data-ui-id="grimoire-break-end"])'
+        );
         found?.closest('button').click();
         return Boolean(found);
       };

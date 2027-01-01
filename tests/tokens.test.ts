@@ -351,7 +351,7 @@ describe('прикрепление', () => {
     expect(['a', 'b', 'c'].map(isLinked)).toEqual([true, false, true]);
     expect(fake.notices).toEqual(['Не удалось прикрепить: 1 из 3: Нет связи']);
 
-    fake.api.moduleData.delete = () => Promise.reject(new Error('Нет связи'));
+    fake.api.storage.set = () => Promise.reject(new Error('Нет связи'));
     await fake.menu.get('detach')!.onSelect(fake.context('a'));
     expect(fake.notices.at(-1)).toBe('Не удалось открепить токен: Нет связи');
     vi.restoreAllMocks();
@@ -395,7 +395,6 @@ describe('прикрепление', () => {
       fake.moveToken('rider', { x: 100, y: 0 });
       await fake.menu.get('attach')!.onSelect(fake.context('horse'));
       expect(names(fake.calls)).toContain('tokens.attach');
-      expect(fake.stored.size).toBe(0);
       await fake.menu.get('detach')!.onSelect(fake.context('rider'));
       expect(fake.menu.get('detach')!.isVisible!(fake.context('rider'))).toBe(false);
     });
@@ -420,7 +419,6 @@ describe('прикрепление', () => {
       // Посадили на месте: токен не сдвинулся, хука нет, обновилось только украшение.
       fake.moveToken('hero', { x: 150, y: 0, carriedBy: { tokenId: 'horse' } });
       await flushPromises();
-      expect(fake.stored.has('attached:scene/hero')).toBe(false);
       fake.moveToken('hero', { x: 1000, y: 0, carriedBy: null });
       await fake.walk('cart', 200);
       expect(fake.where('hero')).toEqual([1000, 0]);
@@ -440,7 +438,7 @@ describe('прикрепление', () => {
       await fake.menu.get('attach')!.onSelect(fake.context('ship'));
       const seated = fake.calls.filter(([name]) => name === 'tokens.attach');
       expect(seated).toEqual([['tokens.attach', 'scene', 'captain', 'ship']]);
-      expect(fake.stored.get('attached:scene/sailor')).toBe('ship');
+      expect(fake.stored.get('attached:scene/sailor')).toMatchObject({ carrierId: 'ship' });
     });
 
     it('«Открепить» снимает разрешение, даже если владелец стёр связь с токена', async () => {
@@ -463,6 +461,155 @@ describe('прикрепление', () => {
       const { select, menu, context } = await seated();
       select('horse');
       expect(menu.get('attach')!.isVisible!(context('rider'))).toBe(false);
+    });
+
+    it('запоздавшая отмена прежней связи не снимает новую', async () => {
+      const fake = await linked();
+      fake.add('cart', 400);
+      let startWriting!: () => void;
+      let finishWriting!: () => void;
+      const writing = new Promise<void>((resolve) => (startWriting = resolve));
+      const finish = new Promise<void>((resolve) => (finishWriting = resolve));
+      const realSet = fake.api.storage.set;
+      fake.api.storage.set = async (key, value) => {
+        if (key.startsWith('attached:revoked/')) {
+          startWriting();
+          await finish;
+        }
+        await realSet(key, value);
+      };
+      fake.moveToken('rider', { x: 150, y: 0, carriedBy: { tokenId: 'horse' } });
+      await writing;
+      const attachToCart = fake.menu.get('attach')!.onSelect(fake.context('cart'));
+      finishWriting();
+      await attachToCart;
+      await fake.walk('cart', 500);
+      expect(fake.where('rider')).toEqual([250, 0]);
+    });
+
+    it('не уезжает за прежним носителем, если отмена при посадке не записалась', async () => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const fake = await linked();
+        const realSet = fake.api.storage.set;
+        fake.api.storage.set = () => Promise.reject(new Error('Нет связи'));
+        fake.moveToken('rider', { x: 600, y: 0, carriedBy: { tokenId: 'cart' } });
+        await flushPromises();
+        expect(errors).toHaveBeenCalled();
+        fake.moveToken('rider', { x: 1000, y: 0, carriedBy: null });
+        await flushPromises();
+        await fake.walk('horse', 300);
+        expect(fake.where('rider')).toEqual([1000, 0]);
+
+        await flushPromises();
+        // Связь вернулась: отмена записывается со следующим обновлением.
+        fake.api.storage.set = realSet;
+        fake.moveToken('rider', { x: 1010, y: 0 });
+        await flushPromises();
+        expect([...fake.stored.keys()].some((key) => key.startsWith('attached:revoked/'))).toBe(
+          true,
+        );
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('посадка во время другой записи тоже отменяет строй', async () => {
+      const fake = await linked();
+      const realSet = fake.api.moduleData.set;
+      let finishWriting!: () => void;
+      const finish = new Promise<void>((resolve) => (finishWriting = resolve));
+      fake.api.moduleData.set = async (...args) => {
+        await finish;
+        return realSet(...args);
+      };
+      fake.moveToken('rider', { x: 160, y: 0 });
+      const attaching = fake.menu.get('attach')!.onSelect(fake.context('horse'));
+      await flushPromises();
+      fake.moveToken('rider', { x: 600, y: 0, carriedBy: { tokenId: 'cart' } });
+      finishWriting();
+      await attaching;
+      await flushPromises();
+      fake.moveToken('rider', { x: 1000, y: 0, carriedBy: null });
+      await fake.walk('horse', 300);
+      expect(fake.where('rider')).toEqual([1000, 0]);
+    });
+
+    it('сверяет посадку, когда прикрепления прочитались со второго раза', async () => {
+      vi.useFakeTimers();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const fake = createApi({}, { isGM: true });
+        const target = { kind: 'token', id: 'hero', sceneId: 'scene' } as const;
+        await fake.api.storage.set('attached:scene/hero', 'cart');
+        await fake.api.moduleData.set(target, 'attached', { carrierId: 'cart', dx: 50, dy: 0 });
+        const realGetAll = fake.api.storage.getAll;
+        fake.api.storage.getAll = () => Promise.reject(new Error('Нет связи'));
+        stops.push(attach.start(fake.api));
+        fake.addToken({ sceneId: 'scene', tokenId: 'cart' }, { x: 100, y: 0 });
+        fake.addToken(
+          { sceneId: 'scene', tokenId: 'hero' },
+          { x: 600, y: 0, carriedBy: { tokenId: 'horse' } },
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        fake.api.storage.getAll = realGetAll;
+        fake.receive('attached:changed', null);
+        await vi.advanceTimersByTimeAsync(1000);
+        fake.moveToken('hero', { x: 1000, y: 0, carriedBy: null });
+        fake.emit('token:moved', 'scene', 'cart', { x: 300, y: 0 }, { x: 100, y: 0 });
+        fake.moveToken('cart', { x: 300, y: 0 });
+        await vi.advanceTimersByTimeAsync(0);
+        const hero = fake.api.scene.getCurrentScene()!.tokens.find(({ id }) => id === 'hero');
+        expect(hero?.x).toBe(1000);
+      } finally {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('при отказе хранилища возвращает прежнюю посадку', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const fake = await seated();
+        fake.add('cart', 300);
+        fake.api.storage.set = () => Promise.reject(new Error('Нет связи'));
+        await fake.menu.get('attach')!.onSelect(fake.context('cart'));
+        const rider = fake.api.scene.getCurrentScene()!.tokens.find(({ id }) => id === 'rider');
+        expect(rider?.carriedBy?.tokenId).toBe('horse');
+        expect(fake.notices.at(-1)).toBe('Не удалось прикрепить: 1 из 1: Нет связи');
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('игрок отменяет прежний строй при посадке и спешивании без мастера', async () => {
+      const gm = createApi({}, { isGM: true });
+      const player = setup([attach], false);
+      const rider = { sceneId: 'scene', tokenId: 'hero' };
+      const cart = { sceneId: 'scene', tokenId: 'cart' };
+      const target = { kind: 'token', id: 'hero', sceneId: 'scene' } as const;
+      gm.entities.push({ id: 'mine', ownerIds: [USER_ID] });
+      player.entities.push({ id: 'mine', ownerIds: [USER_ID] });
+      player.api.moduleData = gm.api.moduleData;
+      const stop = attach.start(gm.api);
+      gm.addToken(cart, { x: 100, y: 0 });
+      gm.addToken(rider, { x: 150, y: 0, actorId: 'mine' });
+      gm.emit('token:selected', 'scene', ['hero']);
+      await gm.menu.get('attach')!.onSelect(cart);
+      expect(gm.api.moduleData.get(target, 'attached')).toMatchObject({ carrierId: 'cart' });
+      stop();
+
+      player.add('hero', 150, 0, { actorId: 'mine' });
+      player.moveToken('hero', { x: 150, y: 0, carriedBy: { tokenId: 'horse' } });
+      player.moveToken('hero', { x: 900, y: 0, carriedBy: null });
+      await flushPromises();
+      gm.moveToken('hero', { x: 900, y: 0, carriedBy: null });
+      stops.push(attach.start(gm.api));
+      await flushPromises();
+      gm.emit('token:moved', 'scene', 'cart', { x: 300, y: 0 }, { x: 100, y: 0 });
+      gm.moveToken('cart', { x: 300, y: 0 });
+      await flushPromises();
+      expect(gm.api.scene.getCurrentScene()!.tokens.find(({ id }) => id === 'hero')?.x).toBe(900);
     });
 
     it('об отказе VTTG сообщает его словами', async () => {

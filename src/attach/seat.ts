@@ -1,7 +1,13 @@
 import { isCarriedBy } from '../shared/carried';
 import { trackSelection } from '../shared/selection';
 import { trackTokens } from '../shared/tokenContexts';
-import type { ModuleApi, SceneToken, TokenMenuContext } from '../shared/vttg';
+import type {
+  ModuleApi,
+  SceneToken,
+  TokenDecorationContext,
+  TokenMenuContext,
+} from '../shared/vttg';
+import { readSavedLink, retirementKey, tokenTarget } from './link';
 import { confirmCarry, reportRefusals } from './outcome';
 
 const ID = 'seat';
@@ -16,7 +22,40 @@ export function addSeatItem(api: ModuleApi, onStop: (cleanup: () => void) => voi
   if (!userId) return;
   const selection = trackSelection(api);
   onStop(selection.stop);
-  const contexts = trackTokens(api, onStop, 'seat-owner');
+  const retiring = new Set<string>();
+  const rides = new WeakMap<TokenDecorationContext, { carrier: string; key?: string }>();
+
+  const retireFormation = (context: TokenDecorationContext): void => {
+    const carrier = context.getToken()?.carriedBy?.tokenId;
+    if (!carrier) {
+      rides.delete(context);
+      return;
+    }
+    if (!context.getEntity()?.ownerIds?.includes(userId)) return;
+    const target = tokenTarget(context.sceneId, context.tokenId);
+    let ride = rides.get(context);
+    if (ride?.carrier !== carrier) {
+      const link = readSavedLink(api, target);
+      ride = { carrier, ...(link && { key: retirementKey(link) }) };
+      rides.set(context, ride);
+    }
+    const { key } = ride;
+    if (!key) return;
+    const pending = JSON.stringify([target.sceneId, target.id, key]);
+    if (retiring.has(pending) || api.moduleData.get(target, key) === true) return;
+    retiring.add(pending);
+    api.moduleData
+      .set(target, key, true)
+      .catch((error: unknown) =>
+        console.error(`[${api.moduleId}] Прежнее прикрепление не снялось`, error),
+      )
+      .finally(() => retiring.delete(pending));
+  };
+
+  const contexts = trackTokens(api, onStop, 'seat-owner', {
+    onCreate: retireFormation,
+    onUpdate: retireFormation,
+  });
 
   const isOwn = (tokenId: string): boolean =>
     contexts.get(tokenId)?.getEntity()?.ownerIds?.includes(userId) === true;
