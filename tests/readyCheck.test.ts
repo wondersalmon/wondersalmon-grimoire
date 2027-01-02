@@ -156,13 +156,120 @@ describe('перерыв', () => {
     const [gm, bard] = [join('gm', true), join('bard')];
     await gm.room.open();
     const { id } = gm.room.current.value!;
-    const fake = { id: 'fake', revision: 1, elapsed: 0, remaining: null, people: [] };
+    const fake = { id: 'fake', revision: 1, elapsed: 0, people: [] };
     gm.receive('break:state', fake);
     gm.receive('break:state', { ...fake, id, revision: 900_000 });
     gm.receive('break:state', { ...fake, id, revision: Number.MAX_SAFE_INTEGER });
     gm.room.setCountdown(5);
     expect(bard.room.current.value).toMatchObject({ id, people: [{ userId: 'bard' }] });
     expect(bard.room.current.value!.endsAt).not.toBeNull();
+  });
+
+  it('отсчёт по сети не подделать', async () => {
+    const { join } = createTable();
+    const [gm, bard] = [join('gm', true), join('bard')];
+    await gm.room.open();
+    gm.room.setCountdown(5);
+    await vi.advanceTimersByTimeAsync(0);
+    const endsAt = Date.now() + 5 * 60_000;
+    const { id, revision } = gm.room.current.value!;
+    for (const { receive } of [gm, bard]) {
+      receive('break:state', { id, revision: revision + 1, elapsed: 0, remaining: 1, people: [] });
+    }
+    bard.room.setCountdown(1);
+    expect([gm, bard].map(({ room }) => room.current.value!.endsAt)).toEqual([endsAt, endsAt]);
+    gm.room.setCountdown(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([gm, bard].map(({ room }) => room.current.value!.endsAt)).toEqual([null, null]);
+  });
+
+  it('часы мастера спешат — у тех, кто в мире, отсчёт всё равно полный', async () => {
+    const { join } = createTable();
+    const [gm, bard] = [join('gm', true), join('bard')];
+    await gm.room.open();
+    const value = { breakId: gm.room.current.value!.id, endsAt: Date.now() + 900_000 };
+    const raw = JSON.stringify({ ...value, remaining: 300_000 });
+    bard.change('break-countdown', raw);
+    const endsAt = Date.now() + 300_000;
+    vi.advanceTimersByTime(60_000);
+    bard.change('break-countdown', raw);
+    expect(bard.room.current.value!.endsAt).toBe(endsAt);
+  });
+
+  it('два отсчёта подряд: остаётся последний, а после отказа — прежний', async () => {
+    const { join } = createTable();
+    const [gm, bard] = [join('gm', true), join('bard')];
+    await gm.room.open();
+    const { set } = gm.api.settings;
+    gm.api.settings.set = async (key, value) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return set(key, value);
+    };
+    const endsAt = Date.now() + 10 * 60_000;
+    const ends = () => gm.room.current.value!.endsAt;
+    gm.room.setCountdown(5);
+    gm.room.setCountdown(10);
+    expect(ends()).toBe(endsAt);
+    await vi.advanceTimersByTimeAsync(300);
+    expect([ends(), bard.room.current.value!.endsAt]).toEqual([endsAt, endsAt + 300]);
+
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    gm.api.settings.set = async () => {
+      throw new Error('Нет связи');
+    };
+    gm.room.setCountdown(15);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ends()).toBe(endsAt);
+    expect(gm.notices).toEqual(['Отсчёт не изменился: Нет связи']);
+  });
+
+  it.each([
+    ['первая запись отклонена позже', [200, 100], [5, 10], 10],
+    ['вторая запись отклонена раньше', [200, 100], [10, 5], 10],
+  ])('%s: у мастера тот же отсчёт, что в мире', async (_, delays, minutes, kept) => {
+    const { join, settings } = createTable();
+    const gm = join('gm', true);
+    await gm.room.open();
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    const { set } = gm.api.settings;
+    const queue = [...delays];
+    gm.api.settings.set = async (key, value) => {
+      await new Promise((resolve) => setTimeout(resolve, queue.shift()));
+      const { remaining } = JSON.parse(String(value)) as { remaining: number };
+      if (remaining !== kept * 60_000) throw new Error('Нет связи');
+      return set(key, value);
+    };
+    minutes.forEach((it) => gm.room.setCountdown(it));
+    await vi.advanceTimersByTimeAsync(200);
+    const saved = JSON.parse(String(settings['break-countdown'])) as { endsAt: number };
+    expect(gm.room.current.value!.endsAt).toBe(saved.endsAt);
+  });
+
+  it('другой мастер изменил отсчёт, пока шла своя запись: действует то, что в мире', async () => {
+    const { join, settings } = createTable();
+    const gm = join('gm', true);
+    await gm.room.open();
+    const breakId = gm.room.current.value!.id;
+    const foreign = { breakId, endsAt: Date.now() + 900_000, remaining: 900_000 };
+    const { set } = gm.api.settings;
+    gm.api.settings.set = async (key, value) => {
+      await set(key, value);
+      await set(key, JSON.stringify(foreign));
+    };
+    gm.room.setCountdown(5);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settings['break-countdown']).toBe(JSON.stringify(foreign));
+    expect(gm.room.current.value!.endsAt).toBe(foreign.endsAt);
+  });
+
+  it('отсчёт прошлого перерыва в новый не переходит', async () => {
+    const { join } = createTable();
+    const [gm, bard] = [join('gm', true), join('bard')];
+    await gm.room.open();
+    gm.room.setCountdown(5);
+    await gm.room.close();
+    await gm.room.open();
+    expect([gm, bard].map(({ room }) => room.current.value!.endsAt)).toEqual([null, null]);
   });
 
   it('лишние участники не ломают рассылку', async () => {
@@ -181,7 +288,7 @@ describe('перерыв', () => {
     const [gm, bard] = [join('gm', true), join('bard')];
     await gm.room.open();
     const { id } = gm.room.current.value!;
-    const old = { id: 'old', revision: 9, elapsed: 60_000, remaining: null, people: [] };
+    const old = { id: 'old', revision: 9, elapsed: 60_000, people: [] };
     bard.receive('break:state', old);
     expect(bard.room.current.value!.id).toBe(id);
   });
@@ -192,7 +299,7 @@ describe('перерыв', () => {
     await gm.room.open();
     const { id } = gm.room.current.value!;
     await gm.room.close();
-    const late = { id, revision: 50, elapsed: 0, remaining: null, people: [] };
+    const late = { id, revision: 50, elapsed: 0, people: [] };
     for (const { receive, room } of [gm, bard]) {
       receive('break:state', late);
       expect(room.current.value).toBeNull();
@@ -200,7 +307,7 @@ describe('перерыв', () => {
   });
 
   it('перерыв «из будущего» не принимает', () => {
-    const state = { id: 'x', revision: 1, elapsed: -60_000, remaining: null, people: [] };
+    const state = { id: 'x', revision: 1, elapsed: -60_000, people: [] };
     expect(readState(state)).toBeNull();
   });
 
@@ -259,7 +366,7 @@ describe('перерыв', () => {
   it('игрок не может ни начать, ни закончить перерыв', async () => {
     const { join } = createTable();
     const [gm, bard, rogue] = [join('gm', true), join('bard'), join('rogue')];
-    const fake = { id: 'fake', revision: 1, elapsed: 0, remaining: null, people: [] };
+    const fake = { id: 'fake', revision: 1, elapsed: 0, people: [] };
     for (const { receive, room } of [gm, rogue]) {
       receive('break:state', fake);
       expect(room.current.value).toBeNull();
@@ -328,7 +435,7 @@ describe('перерыв', () => {
     bard.receive('break:state', { id: 'x', people: 'все' });
     bard.receive('break:state', null);
     expect(bard.room.current.value).toBeNull();
-    const state = { id: 'x', revision: 1, elapsed: 0, remaining: null, people: [] };
+    const state = { id: 'x', revision: 1, elapsed: 0, people: [] };
     expect(readState(state)).toEqual(state);
     expect(
       readState({ ...state, people: [{ userId: 'a', name: 'А', status: 'спит' }] }),
@@ -654,17 +761,21 @@ describe('объявление перерыва', () => {
 
   it('конец отсчёта звенит один раз, даже если часы у игрока поправились', async () => {
     const settings = { break: JSON.stringify({ id: 'x' }) };
-    const { api, sounds, receive } = createApi(settings, { isGM: false });
+    const { api, sounds, receive, change } = createApi(settings, { isGM: false });
     const stop = readyCheck.start(api);
-    const state = { id: 'x', people: [], elapsed: 60_000 };
-    receive('break:state', { ...state, revision: 1, remaining: 300_000 });
+    receive('break:state', { id: 'x', people: [], elapsed: 60_000, revision: 1 });
+    const count = (remaining: number) => {
+      const endsAt = Date.now() + remaining;
+      change('break-countdown', JSON.stringify({ breakId: 'x', endsAt, remaining }));
+    };
+    count(300_000);
     await vi.advanceTimersByTimeAsync(299_000);
     expect(sounds).toEqual([]);
     await vi.advanceTimersByTimeAsync(1000);
-    receive('break:state', { ...state, revision: 2, remaining: 200 });
+    count(200);
     await vi.advanceTimersByTimeAsync(1000);
     expect(sounds).toHaveLength(1);
-    receive('break:state', { ...state, revision: 3, remaining: 300_000 });
+    count(300_000);
     await vi.advanceTimersByTimeAsync(300_000);
     expect(sounds).toHaveLength(2);
     stop();
@@ -689,7 +800,7 @@ describe('объявление перерыва', () => {
     const settings = { break: JSON.stringify({ id: 'x' }) };
     const { api, sounds, receive, slots } = createApi(settings, { isGM: false });
     const stop = readyCheck.start(api);
-    const state = { id: 'x', revision: 1, remaining: null, people: [] };
+    const state = { id: 'x', revision: 1, people: [] };
     receive('break:state', { ...state, elapsed: 60_000 });
     const overlay = mount(slots.get('scene:overlay')!);
     expect(document.querySelector('.qol-break')).not.toBeNull();
@@ -721,7 +832,7 @@ describe('панель перерыва', () => {
         id: 'x',
         revision: 1,
         elapsed: 0,
-        remaining: null,
+
         people: [{ ...person, avatar }],
       })!.people[0]!.avatar;
     for (const path of ['/assets/a.png', 'assets/a.png', 'портреты/Лира 1.png']) {

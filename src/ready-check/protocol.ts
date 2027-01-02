@@ -19,8 +19,6 @@ export interface BreakState {
   revision: number;
   /** Сколько миллисекунд идёт. Не время начала: часы у участников расходятся. */
   elapsed: number;
-  /** Сколько осталось до конца отсчёта, `null` — отсчёта нет. */
-  remaining: number | null;
   people: Person[];
 }
 
@@ -75,9 +73,8 @@ export function readAnswer(value: unknown): Answer | null {
 
 export function readState(value: unknown): BreakState | null {
   if (!isRecord(value)) return null;
-  const { id, revision, elapsed, remaining, people } = value;
+  const { id, revision, elapsed, people } = value;
   if (!isShort(id) || !isRevision(revision) || !isElapsed(elapsed)) return null;
-  if (remaining !== null && !Number.isFinite(remaining)) return null;
   if (!Array.isArray(people) || people.length > MAX_PEOPLE) return null;
 
   const known = people.map(readPerson);
@@ -86,7 +83,6 @@ export function readState(value: unknown): BreakState | null {
     id,
     revision,
     elapsed: elapsed as number,
-    remaining: remaining as number | null,
     people: known as Person[],
   };
 }

@@ -8,7 +8,7 @@ import { listEntries, sections } from '../src/sections';
 import { showSettings } from '../src/settings';
 import { openSettings } from '../src/settings/opener';
 import type { SettingDefinition, SettingValue } from '../src/shared/vttg';
-import { createApi } from './fakeApi';
+import { createApi, USER_ID } from './fakeApi';
 
 const { settings: declared } = JSON.parse(readFileSync('module.json', 'utf8')) as {
   settings: Array<SettingDefinition & { default: SettingValue }>;
@@ -254,6 +254,20 @@ describe('окно «Гримуар мастера»', () => {
     const { press } = await open();
     await press('Подробнее: Голосование');
     expect(form.get('.qol-feature__hint').text()).toContain('@ *Тролль');
+  });
+
+  it('кнопка забывает прежних мастеров и сообщает об отказе', async () => {
+    const { settings, notices, refuse } = await open({ masters: '["former"]' });
+    const press = async () => {
+      await form.get('.qol-settings__masters button').trigger('click');
+      await flushPromises();
+    };
+    await press();
+    expect(settings.masters).toBe(`["${USER_ID}"]`);
+    expect(notices.at(-1)).toContain('Прежние мастера забыты');
+    refuse();
+    await press();
+    expect(notices.at(-1)).toBe('Прежние мастера не забыты: Нет связи');
   });
 
   it('игроку раздел не показывает', () => {

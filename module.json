@@ -471,6 +471,15 @@
       "playerReadable": true
     },
     {
+      "key": "break-countdown",
+      "label": "Служебная: отсчёт перерыва",
+      "description": "Модуль заполняет её сам. Менять не нужно.",
+      "type": "string",
+      "default": "",
+      "scope": "world",
+      "playerReadable": true
+    },
+    {
       "key": "my-reminders",
       "label": "Служебная: мои напоминания",
       "description": "Модуль заполняет её сам. Менять не нужно.",

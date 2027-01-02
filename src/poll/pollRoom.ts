@@ -6,6 +6,7 @@ import { listen, withCleanups } from '../shared/scope';
 import { tabMemory } from '../shared/tabMemory';
 import type { ChatMessage, ModuleApi } from '../shared/vttg';
 import { type Poll, readPoll, sendResult } from './pollMessage';
+import { createVoteKeys } from './voteKeys';
 
 interface Vote {
   name: string;
@@ -40,6 +41,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
   let isMaster: ReturnType<typeof watchMasters> = () => false;
 
   const isMine = (poll: Poll) => poll.authorId === me.userId;
+  const keys = createVoteKeys(api.moduleId);
   const voteKey = (pollId: string) => `${api.moduleId}:vote:${pollId}`;
   const hiddenKey = (pollId: string) => `${api.moduleId}:poll-hidden:${pollId}`;
   const hidden = new Set<string>();
@@ -49,7 +51,8 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
   function send(option: number): void {
     const poll = current.value;
     if (poll) {
-      api.socket.emit('poll:vote', { pollId: poll.id, ...me, option }, { to: [poll.authorId] });
+      const vote = { pollId: poll.id, ...me, option, key: keys.own(poll.id) };
+      api.socket.emit('poll:vote', vote, { to: [poll.authorId] });
     }
   }
 
@@ -89,6 +92,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     if (shown?.counts) {
       resultTimer = setTimeout(() => hide(), RESULT_DURATION);
       tabMemory.forget(voteKey(shown.id));
+      keys.forget(shown.id);
     }
     if (!shown || shown.id === before?.id) return;
 
@@ -97,8 +101,10 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     myVote.value = saved in shown.options ? saved : null;
     // Страницы могли перезагрузить: голоса остались у участников. Кто загрузится
     // раньше, неизвестно, поэтому автор просит голоса, а участник шлёт и сам.
-    if (isMine(shown)) api.socket.emit('poll:ask', { pollId: shown.id });
-    else if (myVote.value !== null) send(myVote.value);
+    if (isMine(shown)) {
+      keys.restore(shown.id);
+      api.socket.emit('poll:ask', { pollId: shown.id });
+    } else if (myVote.value !== null) send(myVote.value);
   }
 
   /** Закрывает итог, а открытый вопрос сворачивает в плашку: на него ещё можно ответить. */
@@ -124,12 +130,27 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
   function takeVote(payload: unknown): void {
     const poll = current.value;
     if (!isRecord(payload)) return;
-    const { pollId, userId, name, option } = payload;
+    const { pollId, userId, name, option, key } = payload;
     if (!poll || poll.counts || !isMine(poll) || pollId !== poll.id) return;
     if (!isText(userId, MAX_TEXT) || !isText(name, MAX_TEXT) || typeof option !== 'number') return;
     if (!(option in poll.options)) return;
-    if (!votes.value.has(userId) && votes.value.size >= MAX_VOTERS) return;
+    const check = keys.check(poll.id, userId, key, MAX_VOTERS);
+    if (check === 'taken') api.socket.emit('poll:refused', { pollId, key }, { to: [userId] });
+    if (check !== 'accepted') return;
     votes.value = new Map(votes.value).set(userId, { name, option });
+  }
+
+  /** Голос не засчитан. Ключ в ответе свой, значит, отвечает автор, а не шутник. */
+  function takeRefusal(payload: unknown): void {
+    const poll = current.value;
+    if (!poll || poll.counts || myVote.value === null || !isRecord(payload)) return;
+    if (payload.pollId !== poll.id || payload.key !== keys.own(poll.id)) return;
+    myVote.value = null;
+    tabMemory.forget(voteKey(poll.id));
+    api.notifications.warning(
+      'Голос не засчитан',
+      'От вашего имени уже голосовали в другой вкладке или на другом устройстве.',
+    );
   }
 
   const stop = withCleanups((onStop) => {
@@ -140,6 +161,7 @@ export function createPollRoom(api: ModuleApi, me: { userId: string; name: strin
     listen(api, onStop, 'chat:cleared', refresh);
     onStop(() => clearTimeout(resultTimer));
     onStop(api.socket.on('poll:vote', takeVote));
+    onStop(api.socket.on('poll:refused', takeRefusal));
     onStop(
       api.socket.on('poll:ask', (payload) => {
         const pollId = (payload as { pollId?: unknown } | null)?.pollId;

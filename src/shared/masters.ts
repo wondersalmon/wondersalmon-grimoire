@@ -33,6 +33,16 @@ export function joinMasters(api: ModuleApi): void {
   join(api.settings.get(KEY));
 }
 
+/**
+ * Оставляет в списке только этого мастера. Остальные действующие впишут себя сами: кто в
+ * мире — сразу, остальные — когда войдут.
+ */
+export async function forgetMasters(api: ModuleApi): Promise<void> {
+  const userId = api.scene.getLoggedUserId();
+  if (!userId) throw new Error('Вы не вошли в мир');
+  await api.settings.set(KEY, JSON.stringify([userId]));
+}
+
 /** Узнаёт, от мастера ли сообщение. Автора сообщения чата ставит сервер. */
 export function watchMasters(
   api: ModuleApi,

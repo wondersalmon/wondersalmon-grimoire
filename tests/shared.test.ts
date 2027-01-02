@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { coalesce } from '../src/shared/coalesce';
-import { joinMasters, watchMasters } from '../src/shared/masters';
+import { forgetMasters, joinMasters, watchMasters } from '../src/shared/masters';
 import type { SettingValue } from '../src/shared/vttg';
 import { createApi, USER_ID } from './fakeApi';
 
@@ -39,6 +39,18 @@ describe('список мастеров', () => {
     expect(settings.masters).toBe(`["other","${USER_ID}"]`);
     change('masters', '["third"]');
     expect(settings.masters).toBe(`["third","${USER_ID}"]`);
+    dispose();
+  });
+
+  it('забывает прежних, а другие действующие мастера вписывают себя снова', async () => {
+    const settings: Record<string, SettingValue> = { masters: '["former","other"]' };
+    const { api, change, dispose } = createApi(settings);
+    joinMasters(api);
+    await forgetMasters(api);
+    expect(settings.masters).toBe(`["${USER_ID}"]`);
+    // Кнопку нажал другой мастер.
+    change('masters', '["other"]');
+    expect(settings.masters).toBe(`["other","${USER_ID}"]`);
     dispose();
   });
 

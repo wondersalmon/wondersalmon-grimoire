@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
 
+import { forgetMasters } from '../shared/masters';
+import { attempt } from '../shared/report';
 import type { ModuleApi } from '../shared/vttg';
 import { type Group, listEntries, type Section } from '../sections';
 import FeatureRow from './FeatureRow.vue';
@@ -26,6 +28,21 @@ const nameOf = (key: string) => definitions.get(key)?.label ?? key;
 
 function countEnabled({ entries }: Group): string {
   return `${entries.filter(({ feature }) => values[feature.key] === true).length} из ${entries.length}`;
+}
+
+const isForgetting = ref(false);
+
+async function forget(): Promise<void> {
+  isForgetting.value = true;
+  const title = 'Прежние мастера не забыты';
+  const isDone = await attempt(props.api, title, () => forgetMasters(props.api));
+  isForgetting.value = false;
+  if (isDone) {
+    props.api.notifications.success(
+      'Прежние мастера забыты',
+      'Действующие вернутся в список сами, когда будут в мире.',
+    );
+  }
 }
 
 const tabs = useTemplateRef<HTMLButtonElement[]>('tabs');
@@ -99,6 +116,16 @@ async function step(direction: 1 | -1): Promise<void> {
         </template>
       </section>
     </div>
+
+    <footer class="qol-settings__masters">
+      <small>
+        Если мастера сделали игроком, модуль ещё верит его титрам и голосованиям. Действующие
+        мастера вернутся в список сами, когда зайдут в мир.
+      </small>
+      <button type="button" :disabled="isForgetting" @click="forget">
+        Забыть прежних мастеров
+      </button>
+    </footer>
   </div>
 </template>
 
@@ -179,6 +206,43 @@ async function step(direction: 1 | -1): Promise<void> {
 .qol-group--off .qol-switch {
   grid-row: 1 / 3;
   grid-column: 2;
+}
+
+.qol-settings__masters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  padding-top: 14px;
+  margin-top: 18px;
+  border-top: 1px solid var(--ui-border, #3f3f46);
+}
+
+.qol-settings__masters small {
+  flex: 1 1 240px;
+  font-size: 12px;
+  color: var(--ui-text-muted, #a1a1aa);
+}
+
+.qol-settings__masters button {
+  min-height: 34px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ui-text, #e5e7eb);
+  cursor: pointer;
+  background: none;
+  border: 1px solid var(--ui-border, #3f3f46);
+  border-radius: 7px;
+}
+
+.qol-settings__masters button:hover {
+  color: var(--ui-text-highlighted, #fff);
+  border-color: var(--qol-accent);
+}
+
+.qol-settings__masters button:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .qol-settings :is(button, input, select):focus-visible {

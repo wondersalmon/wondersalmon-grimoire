@@ -96,8 +96,8 @@ describe('голосование', () => {
       await nextTick();
       return error;
     };
-    const vote = async (userId: string, option: unknown, pollId = 'message-1') => {
-      fake.receive('poll:vote', { pollId, userId, name: userId, option });
+    const vote = async (userId: string, option: unknown, pollId = 'message-1', key = userId) => {
+      fake.receive('poll:vote', { pollId, userId, name: userId, option, key });
       await nextTick();
     };
     return { ...fake, view, panel, press, publish, ask, vote };
@@ -216,6 +216,46 @@ describe('голосование', () => {
     expect(panel()!.textContent).toContain('Голосов: 0');
   });
 
+  it('чужой голос с другим ключом не сменить, в том числе после перезагрузки автора', async () => {
+    const first = setup({ isGM: true });
+    await first.ask('Куда? @ *Налево *Направо');
+    await first.vote('Аня', 0);
+    await first.vote('Аня', 1, 'message-1', 'чужой');
+    first.receive('poll:vote', { pollId: 'message-1', userId: 'Боря', name: 'Боря', option: 1 });
+    expect(first.panel()!.textContent).toContain('Голосов: 1');
+    expect(first.calls.at(-1)).toEqual([
+      'socket.emit',
+      'poll:refused',
+      { pollId: 'message-1', key: 'чужой' },
+      { to: ['Аня'] },
+    ]);
+    stop();
+    views.splice(0).forEach((view) => view.unmount());
+
+    const again = setup({ isGM: true, history: [foreign('message-1', { authorId: USER_ID })] });
+    await again.vote('Аня', 1, 'message-1', 'чужой');
+    expect(again.panel()!.textContent).toContain('Голосов: 0');
+    await again.vote('Аня', 0);
+    await again.press('Закончить');
+    expect(again.messages[0]!.followUps![0]!.payload).toBe('[1,0]');
+    expect(sessionStorage).toHaveLength(0);
+  });
+
+  it('участник узнаёт, что голос не засчитан, а чужому отказу не верит', async () => {
+    const { publish, press, calls, receive, notices, panel } = setup();
+    await publish(foreign());
+    await press('Налево');
+    const { key } = calls.at(-1)![2] as { key: string };
+    expect(key).toMatch(/^[0-9a-f]{32}$/);
+    receive('poll:refused', { pollId: 'poll-1', key: 'чужой' });
+    expect(notices).toEqual([]);
+    receive('poll:refused', { pollId: 'poll-1', key });
+    await nextTick();
+    expect(notices[0]).toContain('Голос не засчитан');
+    expect(sessionStorage.getItem('wondersalmon-grimoire:vote:poll-1')).toBeNull();
+    expect(panel()!.querySelector('[aria-pressed="true"]')).toBeNull();
+  });
+
   it('участник голосует, меняет голос и присылает его снова по просьбе', async () => {
     const { publish, press, calls, receive } = setup();
     await publish(foreign());
@@ -235,6 +275,8 @@ describe('голосование', () => {
     stop();
     views.splice(0).forEach((view) => view.unmount());
     const { panel, calls } = setup({ history: [foreign()] });
+    const keyOf = (all: typeof calls) => (all.at(-1)![2] as { key: string }).key;
+    expect(keyOf(calls)).toBe(keyOf(first.calls));
     expect(panel()!.querySelector('[aria-pressed="true"]')!.textContent).toContain('Направо');
     // Мастер мог перезагрузиться раньше и спросить до нас.
     expect(calls.map(([, eventName]) => eventName)).toEqual(['poll:vote']);

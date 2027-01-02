@@ -66,7 +66,14 @@ describe('настройки «Гримуара мастера»', () => {
   const settings = manifest.settings ?? [];
   const entries = sections.flatMap(listEntries);
   /** Модуль хранит в них данные, в окне настроек их нет. */
-  const SERVICE_KEYS = ['listeners', 'masters', 'pinned-title', 'break', 'my-reminders'];
+  const SERVICE_KEYS = [
+    'listeners',
+    'masters',
+    'pinned-title',
+    'break',
+    'break-countdown',
+    'my-reminders',
+  ];
 
   it('переключатели — это подразделы и функции, каждая один раз', () => {
     const switches = settings.filter(({ type }) => type === 'boolean').map(({ key }) => key);

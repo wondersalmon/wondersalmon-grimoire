@@ -2,6 +2,7 @@ import { shallowRef } from 'vue';
 
 import { withCleanups } from '../shared/scope';
 import type { ModuleApi } from '../shared/vttg';
+import { createBreakCountdown } from './breakCountdown';
 import { createBreakMark } from './breakMark';
 import { createGamePause } from './gamePause';
 import { findPortrait } from './portrait';
@@ -35,9 +36,10 @@ export const RESTORE_TIMEOUT = 5000;
 
 /**
  * Держит перерыв одинаковым у всех. Начинает и заканчивает его запись мастера в
- * настройке мира, см. `breakMark.ts`. Отметки идут сокетом: игроки присылают ответы, а
- * мастер рассылает состояние целиком. Копия есть у каждого, поэтому мастер после
- * перезагрузки страницы получает перерыв обратно.
+ * настройке мира, см. `breakMark.ts`. Там же, в своей настройке, лежит отсчёт, см.
+ * `breakCountdown.ts`. Отметки идут сокетом: игроки присылают ответы, а мастер рассылает
+ * состояние целиком. Копия есть у каждого, поэтому мастер после перезагрузки страницы
+ * получает перерыв обратно.
  */
 export function createBreakRoom(api: ModuleApi, me: { userId: string; name: string }) {
   const current = shallowRef<Break | null>(null);
@@ -57,21 +59,19 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
   function send(to?: string[]): void {
     const state = current.value;
     if (!state) return;
-    const now = Date.now();
     const payload: BreakState = {
       id: state.id,
       revision: state.revision,
-      elapsed: now - state.startedAt,
-      remaining: state.endsAt === null ? null : state.endsAt - now,
+      elapsed: Date.now() - state.startedAt,
       people: [...state.people],
     };
     api.socket.emit('break:state', payload, to && { to });
   }
 
   /** Правка мастера: новое состояние уходит всем. */
-  function change(patch: Partial<Pick<Break, 'people' | 'endsAt'>>): void {
+  function changePeople(people: readonly Person[]): void {
     if (!current.value) return;
-    current.value = { ...current.value, ...patch, revision: current.value.revision + 1 };
+    current.value = { ...current.value, people, revision: current.value.revision + 1 };
     send();
   }
 
@@ -80,12 +80,12 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     const isKnown = people.some((it) => it.userId === userId);
     if (!isKnown && people.length >= MAX_PEOPLE) return;
     if (isKnown) {
-      change({ people: people.map((it) => (it.userId === userId ? { ...it, status } : it)) });
+      changePeople(people.map((it) => (it.userId === userId ? { ...it, status } : it)));
       return;
     }
     const avatar = findPortrait(api, userId);
     const person = { userId, name, status, ...(avatar && { avatar }) };
-    change({ people: [...people, person] });
+    changePeople([...people, person]);
   }
 
   function sendAnswer(): void {
@@ -97,14 +97,13 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
   function accept(payload: unknown): void {
     const state = readState(payload);
     if (!state || !mark.isActive(state.id)) return;
-    const { id, revision, elapsed, remaining, people } = state;
-    const now = Date.now();
+    const { id, revision, elapsed, people } = state;
     const mine = current.value;
     if (mine && (mine.id !== id || mine.revision >= revision)) return;
     if (mine && isGM && revision - mine.revision > MAX_LEAP) return;
 
-    const endsAt = remaining === null ? null : now + remaining;
-    current.value = { id, revision, startedAt: now - elapsed, endsAt, people };
+    const startedAt = Date.now() - elapsed;
+    current.value = { id, revision, startedAt, endsAt: countdown.endOf(id), people };
     // Мастер принял отметку или поставил свою: прежнюю больше не повторяем.
     const findMine = (list: readonly Person[] = []) =>
       list.find((it) => it.userId === me.userId)?.status;
@@ -151,12 +150,19 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
     if (next && !next.isOver && !current.value) api.socket.emit('break:hello', hello);
   }
 
+  function followCountdown(): void {
+    const mine = current.value;
+    if (mine) current.value = { ...mine, endsAt: countdown.endOf(mine.id) };
+  }
+
   let mark!: ReturnType<typeof createBreakMark>;
+  let countdown!: ReturnType<typeof createBreakCountdown>;
   /** Начало перерыва, которое ещё записывается. */
   let opening: Promise<unknown> = Promise.resolve();
   const stop = withCleanups((onStop) => {
     onStop(() => worldPause?.stop());
     onStop(pause.stop);
+    countdown = createBreakCountdown(api, onStop, followCountdown);
     mark = createBreakMark(api, onStop, follow);
     const lostTimer = setTimeout(() => {
       const known = mark.get();
@@ -200,8 +206,10 @@ export function createBreakRoom(api: ModuleApi, me: { userId: string; name: stri
       sent.add(status);
       sendAnswer();
     },
-    setCountdown: (minutes: number | null) =>
-      change({ endsAt: minutes === null ? null : Date.now() + minutes * 60_000 }),
+    setCountdown(minutes: number | null): void {
+      if (!isGM || !current.value) return;
+      void countdown.set(current.value.id, minutes === null ? null : minutes * 60_000);
+    },
     async close(): Promise<void> {
       // Передумали сразу: пока начало не записалось, заканчивать нечего.
       await opening;
